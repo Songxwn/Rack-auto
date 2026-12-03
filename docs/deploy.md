@@ -130,14 +130,14 @@ Release 包里**没有** YAML 和 systemd 单元，接着按 [第 5 节](#5-单�
 
 ### B. 从源码编译（可选）
 
-只在你要改代码时才需要。必须是 **Go 1.25 工具链**。本机若是 Go 1.26 且报 `nfcSparseValues`，说明安装不完整，用下面的 `GOTOOLCHAIN` 即可，不必先修好 GOROOT。
+只在你要改代码时才需要。必须是 **Go 1.27 工具链**。本机 Go 若安装不完整（旧版本常见 `nfcSparseValues`），用下面的 `GOTOOLCHAIN` 即可，不必先修好 GOROOT。
 
 还要先 `mkdir -p bin`，否则 `go build -o bin/rackauto` 会直接失败。
 
 ```bash
 git clone https://github.com/Songxwn/Rack-auto.git
 cd Rack-auto
-export GOTOOLCHAIN=go1.25.3
+export GOTOOLCHAIN=go1.27.4
 export GOPROXY=https://goproxy.cn,direct
 mkdir -p bin
 go build -o bin/rackauto ./cmd/rackauto
@@ -905,7 +905,7 @@ RAMOS 是 Ubuntu live，网卡名常是 `ens3` / `enp1s0`；Debian、Rocky 装�
 生产环境请用 Release，不要编译。若一定要编：
 
 1. 先 `mkdir -p bin`，再 `go build -o bin/rackauto ./cmd/rackauto`（目录不存在会直接失败）。
-2. 指定工具链，避开损坏的本机 Go 1.26：`export GOTOOLCHAIN=go1.25.3`
+2. 指定工具链，避开本机不完整的 Go 安装：`export GOTOOLCHAIN=go1.27.4`
 3. 国内拉模块：`export GOPROXY=https://goproxy.cn,direct`
 4. 或直接 `make build` / `bash scripts/build.sh`
 

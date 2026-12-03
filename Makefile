@@ -1,4 +1,4 @@
-GOTOOLCHAIN ?= go1.25.3
+GOTOOLCHAIN ?= go1.27.4
 export GOTOOLCHAIN
 # 国内拉模块失败时取消下一行注释：
 # export GOPROXY ?= https://goproxy.cn,direct

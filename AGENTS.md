@@ -28,9 +28,9 @@ Rack-auto 是机房裸金属自动化装机控制台：DHCP/TFTP + iPXE 引导�
 
 ## 唯一例外：用户明确要求源码编译
 
-本机 Go 1.26 常缺 `unicode/norm` 表（`nfcSparseValues`），导致编译失败。只有用户明确要求时才提示：
+本机 Go 1.27 若安装不完整会缺 `unicode/norm` 表（`nfcSparseValues`），导致编译失败。只有用户明确要求时才提示：
 
-- `GOTOOLCHAIN=go1.25.3`（`Makefile` 已默认设置，可参考）
+- `GOTOOLCHAIN=go1.27.4`（`Makefile` 已默认设置，可参考）
 - 先 `mkdir -p bin`，再执行 `make build`，产物为 `bin/rackauto`、`bin/rackauto-agent`
 
 即便如此，最终交付仍以 GitHub Release 为准。

@@ -119,7 +119,7 @@ func buildAgents(cfg config.Config, src string) error {
 			fmt.Printf("   go build %s/%s -> %s\n", t.goos, t.goarch, out)
 		}
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("cross-compile failed (if Go 1.26 reports nfcSparseValues, use GOTOOLCHAIN=go1.25.3): %w", err)
+			return fmt.Errorf("cross-compile failed (if the local Go install reports nfcSparseValues, use GOTOOLCHAIN=go1.27.4): %w", err)
 		}
 	}
 	return nil
