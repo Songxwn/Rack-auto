@@ -192,14 +192,14 @@ sudo apt-get install -y xorriso
 
 ## 开发
 
-源码要求 **Go 1.25**。不要用本机已经损坏的 Go 1.26 直接 `go build`（常见报错 `undefined: nfcSparseValues`）。也不要 `go build -o bin/rackauto` 却忘了建 `bin/`。
+源码要求 **Go 1.27**。若本机 Go 安装不完整（旧版本常见 `undefined: nfcSparseValues`），用 `GOTOOLCHAIN=go1.27.4` 让 Go 自动取完整工具链。也不要 `go build -o bin/rackauto` 却忘了建 `bin/`。
 
 Linux / macOS：
 
 ```bash
 git clone https://github.com/Songxwn/Rack-auto.git
 cd Rack-auto
-export GOTOOLCHAIN=go1.25.3
+export GOTOOLCHAIN=go1.27.4
 export GOPROXY=https://goproxy.cn,direct   # 国内建议加上
 mkdir -p bin
 go build -o bin/rackauto ./cmd/rackauto
@@ -212,7 +212,7 @@ go build -o bin/rackauto-agent ./cmd/rackauto-agent
 go test ./...
 ```
 
-GitHub Actions 在推送 `v*` 标签时用 Go 1.25 编译 **linux amd64 / arm64** 并发布 Release（不编 Mac / Windows）。生产环境请用 Release，不要在控制面主机上编译。
+GitHub Actions 在推送 `v*` 标签时用 Go 1.27 编译 **linux amd64 / arm64** 并发布 Release（不编 Mac / Windows）。生产环境请用 Release，不要在控制面主机上编译。
 
 ## License
 
