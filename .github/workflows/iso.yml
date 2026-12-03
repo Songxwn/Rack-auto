@@ -139,6 +139,15 @@ jobs:
           fi
           exit "$status"
 
+      - name: Inspect ISO
+        run: |
+          iso="out/rackauto-ramos-${{ inputs.arch || 'x86_64' }}.iso"
+          ls -lh "$iso"
+          sudo apt-get install -y -qq fdisk >/dev/null
+          sudo fdisk -l "$iso"
+          xorriso -indev "$iso" -report_el_torito plain
+          sha256sum "$iso"
+
       - name: Prepare artifact
         run: |
           mkdir -p dist

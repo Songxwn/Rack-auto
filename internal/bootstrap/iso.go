@@ -420,7 +420,7 @@ func xorrisoPack(stage, out, label, archDir, liveISO string) (string, error) {
 	}
 	args = append(args, "-e", "boot/grub/efi.img", "-no-emul-boot")
 	efiImg := filepath.Join(stage, "boot", "grub", "efi.img")
-	args = append(args, "-append_partition", "2", "0xef", efiImg)
+	args = append(args, "-append_partition", "2", "0xef", efiImg, "-appended_part_as_gpt")
 	args = append(args, "-o", tmp, stage)
 
 	fmt.Println("   xorriso: building", out)
