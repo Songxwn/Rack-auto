@@ -529,6 +529,8 @@ sudo dd if=rackauto-ramos.iso of=/dev/sdX bs=4M status=progress oflag=sync
 
 `/dev/sdX` 是整块 U 盘，不是分区，写入会清空它。ISO 同时支持 BIOS 与 UEFI；虚拟机直接把 ISO 挂到虚拟光驱即可。
 
+没有 Linux 控制面时，也可以让 GitHub Actions 构建：仓库 **Actions → iso → Run workflow**，填入控制面地址、token、网卡/VLAN/静态地址，跑完在 artifact 里下载。超过 2GB 的 ISO 会自动拆成多个分片。
+
 **启动菜单与内核参数**
 
 默认菜单项使用打包时的网络配置；有自定义网络时会多一项「DHCP, auto NIC」用于现场排错。也可以按 `e` 临时编辑内核参数：
