@@ -133,8 +133,10 @@ func BuildISO(cfg config.Config, o ISOOptions) (string, error) {
 	if err := os.WriteFile(filepath.Join(stage, "boot", "grub", "grub.cfg"), []byte(isoGRUBConfig(o)), 0o644); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "boot", "isolinux", "isolinux.cfg"), []byte(isoISOLINUXConfig(o)), 0o644); err != nil {
-		return "", err
+	if fileExists(filepath.Join(stage, "boot", "isolinux", "isolinux.bin")) {
+		if err := os.WriteFile(filepath.Join(stage, "boot", "isolinux", "isolinux.cfg"), []byte(isoISOLINUXConfig(o)), 0o644); err != nil {
+			return "", err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(o.Out), 0o755); err != nil {
 		return "", err
