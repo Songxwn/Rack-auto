@@ -3,30 +3,39 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Songxwn/Rack-auto/internal/authn"
 	"github.com/Songxwn/Rack-auto/internal/cryptpw"
 )
 
 const (
-	sessionCookie     = "rackauto_session"
-	sessionTTL        = 7 * 24 * time.Hour
-	defaultWebUser    = "admin"
-	defaultWebPass    = "admin"
-	webUserKey        = "web_username"
-	webPassKey        = "web_password_hash"
-	loginFailLimit    = 8
-	loginFailLock     = 30 * time.Second
-	maxUsernameLen    = 64
-	maxPasswordLen    = 256
+	sessionCookie  = "rackauto_session"
+	sessionTTL     = 7 * 24 * time.Hour
+	defaultWebUser = "admin"
+	defaultWebPass = "admin"
+	webUserKey     = "web_username"
+	webPassKey     = "web_password_hash"
+	loginFailLimit = 8
+	loginFailLock  = 30 * time.Second
+	maxUsernameLen = 64
+	maxPasswordLen = 256
+
+	authLocal = "local"
+	authLDAP  = "ldap"
+	authOIDC  = "oidc"
 )
 
 type webSession struct {
 	username string
+	method   string
+	subject  string
 	expiry   time.Time
 }
 
@@ -94,23 +103,35 @@ func (s *Server) apiTokenOK(r *http.Request) bool {
 }
 
 func (s *Server) sessionUser(r *http.Request) (string, bool) {
+	sess, ok := s.sessionInfo(r)
+	if !ok {
+		return "", false
+	}
+	return sess.username, true
+}
+
+func (s *Server) sessionInfo(r *http.Request) (webSession, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return "", false
+		return webSession{}, false
 	}
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	sess, ok := s.sessions[c.Value]
 	if !ok || time.Now().After(sess.expiry) {
 		delete(s.sessions, c.Value)
-		return "", false
+		return webSession{}, false
 	}
 	sess.expiry = time.Now().Add(sessionTTL)
 	s.sessions[c.Value] = sess
-	return sess.username, true
+	return sess, true
 }
 
 func (s *Server) newSession(username string) string {
+	return s.newSessionAuth(username, authLocal, "")
+}
+
+func (s *Server) newSessionAuth(username, method, subject string) string {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		b = []byte(fmt.Sprintf("%d", time.Now().UnixNano()))
@@ -124,7 +145,10 @@ func (s *Server) newSession(username string) string {
 			delete(s.sessions, k)
 		}
 	}
-	s.sessions[id] = webSession{username: username, expiry: now.Add(sessionTTL)}
+	if method == "" {
+		method = authLocal
+	}
+	s.sessions[id] = webSession{username: username, method: method, subject: subject, expiry: now.Add(sessionTTL)}
 	return id
 }
 
@@ -210,17 +234,33 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	pass := in.Password
 	wantUser := s.webUser()
 	hash := s.Store.Setting(webPassKey, "")
-	if user == "" || pass == "" || user != wantUser || !cryptpw.Compare(hash, pass) {
+	sessUser, method, subject := "", "", ""
+	if user != "" && pass != "" && user == wantUser && cryptpw.Compare(hash, pass) {
+		sessUser, method = wantUser, authLocal
+	} else if user != "" && pass != "" && s.Authn != nil && s.Authn.LDAP != nil {
+		res, err := s.Authn.LDAP.Authenticate(r.Context(), user, pass)
+		switch {
+		case err == nil:
+			sessUser, method, subject = res.Username, authLDAP, res.Subject
+		case errors.Is(err, authn.ErrUnavailable):
+			log.Printf("ldap login %s: %v", user, err)
+		}
+	}
+	if sessUser == "" {
 		s.noteLogin(ip, false)
 		time.Sleep(180 * time.Millisecond)
 		http.Error(w, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
 	s.noteLogin(ip, true)
-	id := s.newSession(wantUser)
+	id := s.newSessionAuth(sessUser, method, subject)
 	s.setSessionCookie(w, r, id, int(sessionTTL.Seconds()))
-	s.Store.AddEvent("info", "控制台登录 "+wantUser, "")
-	writeJSON(w, 200, map[string]any{"ok": true, "username": wantUser})
+	msg := "控制台登录 " + sessUser
+	if method != authLocal {
+		msg += " (" + method + ")"
+	}
+	s.Store.AddEvent("info", msg, "")
+	writeJSON(w, 200, map[string]any{"ok": true, "username": sessUser, "method": method})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -232,14 +272,23 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
-	if u, ok := s.sessionUser(r); ok {
-		writeJSON(w, 200, map[string]any{"authenticated": true, "username": u})
+	if sess, ok := s.sessionInfo(r); ok {
+		writeJSON(w, 200, map[string]any{"authenticated": true, "username": sess.username, "method": sess.method})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"authenticated": false})
 }
 
 func (s *Server) putAccount(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.sessionInfo(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if sess.method != authLocal {
+		http.Error(w, "this account is managed by external authentication", http.StatusForbidden)
+		return
+	}
 	var in struct {
 		Username        string `json:"username"`
 		Password        string `json:"password"`

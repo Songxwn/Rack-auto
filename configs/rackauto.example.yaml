@@ -25,3 +25,40 @@ bootstrap:
   ubuntu_iso: ""                   # 已有 amd64 ISO 时填本地路径，跳过下载
   ubuntu_iso_arm: ""
   ubuntu_arches: ["x86_64"]        # 还要装 ARM 服务器时加上 aarch64（会再下一份 ISO）
+
+# 外部认证（可选）。本地 admin 账号始终保留，作为应急登录。
+auth:
+  ldap:
+    enabled: false
+    url: "ldaps://dc.example.com:636"   # 或 ldap:// + start_tls
+    start_tls: false
+    insecure_skip_verify: false
+    bind_dn: "CN=svc-rackauto,OU=Service,DC=example,DC=com"
+    bind_password: ""                   # 也可用 RACKAUTO_LDAP_BIND_PASSWORD
+    base_dn: "OU=Users,DC=example,DC=com"
+    user_filter: "(sAMAccountName=%s)"  # OpenLDAP 用 (uid=%s)
+    user_dn: ""                         # 不用搜索时直接绑定，如 "%s@example.com"
+    required_group: ""                  # 建议限制；留空且 allowed_* 为空 = 允许所有域用户
+    allowed_groups: []
+    allowed_users: []
+    username_attr: "sAMAccountName"
+    display_name_attr: "displayName"
+    email_attr: "mail"
+    timeout_sec: 10
+
+  oidc:
+    enabled: false
+    issuer: ""                          # 如 https://login.microsoftonline.com/<tenant>/v2.0
+    client_id: ""
+    client_secret: ""                   # 也可用 RACKAUTO_OIDC_CLIENT_SECRET
+    redirect_url: ""                    # 空 = public_url + /api/v1/auth/oidc/callback
+    scopes: ["openid", "profile", "email"]
+    username_claim: "preferred_username"
+    display_name_claim: "name"
+    email_claim: "email"
+    groups_claim: "groups"
+    required_group: ""
+    allowed_groups: []
+    allowed_users: []
+    insecure_skip_verify: false
+    timeout_sec: 10

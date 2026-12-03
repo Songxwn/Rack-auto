@@ -159,6 +159,20 @@ func TestWebLoginGatesConsoleAllowsIpxeAndAgent(t *testing.T) {
 	}
 }
 
+func TestAuthConfigEndpoint(t *testing.T) {
+	h := testHandler(t)
+	rec := doReq(h, "GET", "/api/v1/auth/config", "", "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("auth config: %d %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"local":true`, `"ldap":false`, `"oidc":false`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("auth config missing %s: %s", want, body)
+		}
+	}
+}
+
 func TestAPITokenStillOpensConsole(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()

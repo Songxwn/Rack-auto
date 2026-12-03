@@ -24,6 +24,7 @@
 14. [Docker 部署](#14-docker-部署)
 15. [自检清单](#15-自检清单)
 16. [常见问题](#16-常见问题)
+17. [外部认证（AD/LDAP、OIDC SSO）](#17-外部认证adldapoidc-sso)
 
 ---
 
@@ -998,3 +999,73 @@ wimboot 只能把文件注到 `X:\Windows\System32`（文件名不能带路径�
 
 **检测不到 WIM 版本 / 没有 boot.wim**  
 把完整官方 ISO 传到控制面再点「检测」。只传 `install.wim` 时，需要同代 Windows Server ISO 先抽出过 `boot.wim`。`install.wim` >4GB 是正常的，不必先用 7z 手工解包。
+
+---
+
+## 17. 外部认证（AD/LDAP、OIDC SSO）
+
+外部认证是**可选**的，本地 `admin` 账号始终保留，用作身份提供商故障时的应急入口。登录成功后拥有与控制台本地账号相同的完整权限（目前没有细粒度角色）。
+
+### 17.1 AD / LDAP
+
+在 `configs/rackauto.yaml` 里加：
+
+```yaml
+auth:
+  ldap:
+    enabled: true
+    url: "ldaps://dc.example.com:636"      # 或 ldap:// + start_tls: true
+    start_tls: false
+    bind_dn: "CN=svc-rackauto,OU=Service,DC=example,DC=com"
+    bind_password: ""                       # 建议改用 RACKAUTO_LDAP_BIND_PASSWORD
+    base_dn: "OU=Users,DC=example,DC=com"
+    user_filter: "(sAMAccountName=%s)"      # OpenLDAP 用 (uid=%s)
+    required_group: "CN=Rackauto,OU=Groups,DC=example,DC=com"
+    allowed_users: []
+    username_attr: "sAMAccountName"
+    display_name_attr: "displayName"
+    email_attr: "mail"
+```
+
+- 服务账号只需要目录读权限；客户端用 `ldaps://` 或 `start_tls: true`，不要在公网用明文 LDAP。
+- `user_filter` 必须恰好有一个 `%s`，登录名会被转义后填入，避免 LDAP 注入。
+- `required_group` / `allowed_groups` 按 `memberOf` 里的组 DN 匹配（大小写不敏感）。**两个都留空且 `allowed_users` 为空时，任何能通过目录绑定的用户都能登录**，生产环境务必加组或用户白名单。
+- `user_dn` 可直接绑定（例如 `"%s@example.com"`），不需要服务账号；此时组限制会在用户绑定后读取 `memberOf`。`user_dn` 与 `bind_dn` 二选一。
+- 密码也可以放环境变量：`RACKAUTO_LDAP_BIND_PASSWORD`（优先于 YAML）。
+
+### 17.2 OIDC SSO
+
+OIDC 适用于 Entra ID（Azure AD）、Keycloak、Okta、Auth0、Google Workspace 等。登录页会出现「使用 SSO 登录」。
+
+```yaml
+auth:
+  oidc:
+    enabled: true
+    issuer: "https://login.microsoftonline.com/<tenant>/v2.0"
+    client_id: "<application-id>"
+    client_secret: ""                       # 建议改用 RACKAUTO_OIDC_CLIENT_SECRET
+    redirect_url: ""                        # 空 = public_url + /api/v1/auth/oidc/callback
+    scopes: ["openid", "profile", "email"]
+    username_claim: "preferred_username"
+    display_name_claim: "name"
+    email_claim: "email"
+    groups_claim: "groups"
+    required_group: ""                      # 可选，例如 Rackauto-Admins
+    allowed_groups: []
+    allowed_users: []
+```
+
+- 回调地址必须是 **`public_url` + `/api/v1/auth/oidc/callback`**，或在 YAML 里显式写 `redirect_url`；它要和 IdP 应用里登记的 Redirect URI **完全一致**。
+- 始终启用 PKCE；客户端有 secret 时按机密客户端处理，没有 secret 也可跑公共客户端。
+- Entra ID 需要在 Token configuration 里把 `groups` 加进 ID token（或改用 `roles` 并设置 `groups_claim: roles`）；Keycloak issuer 形如 `https://keycloak.example.com/realms/<realm>`。
+- `required_group` / `allowed_groups` 匹配 `groups_claim` 里的值；留空同样表示允许任何通过认证的用户。
+- 走反向代理时，确保 `public_url` 是外部 HTTPS 地址；控制面会读取 `X-Forwarded-Proto` 决定 Cookie 是否加 `Secure`。
+- 密码/密钥放环境变量：`RACKAUTO_OIDC_CLIENT_SECRET`。
+
+### 17.3 验证与排错
+
+- `GET /api/v1/auth/config` 应返回 `ldap` / `oidc` 是否启用（不包含密钥）。
+- 登录事件的「事件」页会记录 `控制台登录 <user> (ldap|oidc)`。
+- 外部账号在「账号」里只会看到提示，不能修改本地密码；本地 `admin` 仍可改密码。
+- IdP 必须能被**控制面主机**访问；`issuer`/discovery 不可达时，服务启动日志会打印 `external auth: ...` 并禁用该方式（不会放开访问）。
+- 登录失败先看控制面日志：`ldap login ...` / `oidc login: ...`。常见原因是 TLS 证书、`base_dn`/`user_filter` 写错、组 DN 不匹配、redirect URI 不一致、控制面与 IdP 时间不同步。

@@ -18,6 +18,7 @@ type Config struct {
 	TFTPListen string `yaml:"tftp_listen"`
 	DHCP       DHCP   `yaml:"dhcp"`
 	Bootstrap  Boot   `yaml:"bootstrap"`
+	Auth       Auth   `yaml:"auth"`
 }
 
 type DHCP struct {
@@ -56,7 +57,7 @@ type Boot struct {
 }
 
 func Default() Config {
-	return Config{
+	c := Config{
 		Listen:     ":8080",
 		PublicURL:  "http://127.0.0.1:8080",
 		DataDir:    "./data",
@@ -69,6 +70,8 @@ func Default() Config {
 		},
 		Bootstrap: Boot{UbuntuRelease: "26.04.1", UbuntuArches: []string{"x86_64"}},
 	}
+	c.normalize()
+	return c
 }
 
 func Load(path string) (Config, error) {
@@ -108,6 +111,7 @@ func (c *Config) normalize() {
 		c.Bootstrap.UbuntuArches = []string{"x86_64"}
 	}
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
+	c.Auth.normalize(c.PublicURL)
 }
 
 // expandYAMLIndentTabs turns leading tabs into two spaces.
@@ -137,13 +141,13 @@ func expandYAMLIndentTabs(b []byte) []byte {
 	return bytes.Join(out, []byte("\n"))
 }
 
-func (c Config) DBPath() string      { return filepath.Join(c.DataDir, "rackauto.db") }
-func (c Config) ImagesDir() string   { return filepath.Join(c.DataDir, "images") }
-func (c Config) TFTPDir() string     { return filepath.Join(c.DataDir, "tftp") }
-func (c Config) RAMOSDir() string    { return filepath.Join(c.DataDir, "ramos") }
-func (c Config) AgentDir() string    { return filepath.Join(c.DataDir, "agent") }
-func (c Config) OverlayDir() string  { return filepath.Join(c.DataDir, "apkovl") }
-func (c Config) WinPEDir() string    { return filepath.Join(c.DataDir, "winpe") }
+func (c Config) DBPath() string     { return filepath.Join(c.DataDir, "rackauto.db") }
+func (c Config) ImagesDir() string  { return filepath.Join(c.DataDir, "images") }
+func (c Config) TFTPDir() string    { return filepath.Join(c.DataDir, "tftp") }
+func (c Config) RAMOSDir() string   { return filepath.Join(c.DataDir, "ramos") }
+func (c Config) AgentDir() string   { return filepath.Join(c.DataDir, "agent") }
+func (c Config) OverlayDir() string { return filepath.Join(c.DataDir, "apkovl") }
+func (c Config) WinPEDir() string   { return filepath.Join(c.DataDir, "winpe") }
 func (c Config) EnsureDirs() error {
 	for _, d := range []string{c.DataDir, c.ImagesDir(), c.TFTPDir(), c.RAMOSDir(), c.AgentDir(), c.OverlayDir(), c.WinPEDir()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

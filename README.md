@@ -153,6 +153,8 @@ sudo apt-get install -y xorriso
 | `dhcp.interface` | 只在这块接入网卡上应答 PXE |
 | `bootstrap.ubuntu_release` | RAMOS 用的 Ubuntu LTS，默认 `26.04.1` |
 | `bootstrap.ubuntu_mirror` | 空/`auto` 则从 Ubuntu 官方 CD 镜像列表取路径并选延迟最低的（不含阿里云）；也可钉死 URL |
+| `auth.ldap.enabled` | 启用 AD/LDAP 登录，需配 `url` / `bind_dn` / `base_dn` / `user_filter` |
+| `auth.oidc.enabled` | 启用 OIDC SSO，需配 `issuer` / `client_id` / `redirect_url`（详见部署文档） |
 
 ## 长期运行
 
@@ -165,8 +167,11 @@ sudo apt-get install -y xorriso
 | --- | --- | --- |
 | GET | `/api/v1/health` | 健康检查（含 `version`） |
 | POST | `/api/v1/login` | Web 登录（默认 admin / admin） |
-| GET | `/api/v1/session` | 当前登录状态 |
-| PUT | `/api/v1/account` | 修改控制台用户名/密码 |
+| GET | `/api/v1/session` | 当前登录状态（含 `method`） |
+| GET | `/api/v1/auth/config` | 登录页可用的外部认证方式（不返回密钥） |
+| GET | `/api/v1/auth/oidc/login` | 跳转 OIDC 身份提供商 |
+| GET | `/api/v1/auth/oidc/callback` | OIDC 回调，签发控制台会话 |
+| PUT | `/api/v1/account` | 修改控制台用户名/密码（仅本地账号） |
 | CRUD | `/api/v1/machines` | 机器与 BMC |
 | POST | `/api/v1/machines/{id}/power` | `on/off/cycle/reset/soft` |
 | POST | `/api/v1/machines/{id}/boot` | PXE/磁盘/光盘，BIOS 或 UEFI |
