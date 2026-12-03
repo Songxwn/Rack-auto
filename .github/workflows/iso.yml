@@ -107,7 +107,9 @@ jobs:
           ./bin/rackauto bootstrap -config configs/rackauto.yaml 2>&1 | tee /tmp/bootstrap.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            tail -25 /tmp/bootstrap.log | sed 's/^/::error::/'
+            echo "::error::bootstrap exit=$status"
+            df -h / | tail -n +2 | awk '{print "::error::disk total="$2" used="$3" avail="$4" use="$5}'
+            tail -3 /tmp/bootstrap.log | tr '\n' '|' | cut -c1-900 | sed 's/^/::error::log /'
           fi
           exit "$status"
 
