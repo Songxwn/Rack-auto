@@ -37,19 +37,19 @@ type Manager struct {
 
 // New builds the enabled providers. Invalid providers are disabled and
 // reported, so a typo can never silently open access.
-func New(cfg config.Config) (*Manager, error) {
+func New(a config.Auth) (*Manager, error) {
 	m := &Manager{}
 	var errs []string
-	if cfg.Auth.LDAP.Enabled {
-		l, err := newLDAP(cfg.Auth.LDAP)
+	if a.LDAP.Enabled {
+		l, err := newLDAP(a.LDAP)
 		if err != nil {
 			errs = append(errs, "ldap: "+err.Error())
 		} else {
 			m.LDAP = l
 		}
 	}
-	if cfg.Auth.OIDC.Enabled {
-		o, err := newOIDC(cfg.Auth.OIDC)
+	if a.OIDC.Enabled {
+		o, err := newOIDC(a.OIDC)
 		if err != nil {
 			errs = append(errs, "oidc: "+err.Error())
 		} else {

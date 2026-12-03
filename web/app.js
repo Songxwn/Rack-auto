@@ -10,6 +10,7 @@ const kickers = {
   stress: "DIAG / STRESS",
   jobs: "PIPELINE / JOBS",
   boot: "NETBOOT / DHCP",
+  auth: "ACCESS / SSO",
 };
 let current = "dash";
 let cache = { machines: [], images: [], jobs: [], events: [], overview: {}, catalog: [], templates: [], kmsKeys: [] };
@@ -119,7 +120,7 @@ async function removeMachine(id, label) {
 
 function render() {
   view.onclick = null;
-  const fn = { dash: renderDash, machines: renderMachines, images: renderImages, templates: renderTemplates, install: renderInstall, stress: renderStress, jobs: renderJobs, boot: renderBoot }[current];
+  const fn = { dash: renderDash, machines: renderMachines, images: renderImages, templates: renderTemplates, install: renderInstall, stress: renderStress, jobs: renderJobs, boot: renderBoot, auth: renderAuth }[current];
   view.classList.remove("in");
   fn();
   void view.offsetWidth;
@@ -1942,6 +1943,167 @@ function renderJobs() {
         <p class="hint">${escapeHtml(j.message || "")}</p>
         ${j.result ? `<pre class="log">${escapeHtml(JSON.stringify(j.result, null, 2))}</pre>` : ""}
         <pre class="log">${escapeHtml(j.logs || t("j.nolog"))}</pre>`);
+    } catch (e) { alert(e.message); }
+  };
+}
+
+function authVal(id) {
+  const el = $("#" + id);
+  return el ? el.value : "";
+}
+function authChecked(id) {
+  const el = $("#" + id);
+  return !!(el && el.checked);
+}
+function authList(id) {
+  return authVal(id).split(",").map(s => s.trim()).filter(Boolean);
+}
+function authNum(id, fallback) {
+  const n = parseInt(authVal(id), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+async function renderAuth() {
+  view.innerHTML = `<div class="panel"><h3>${t("auth.title")}</h3><p class="hint">${t("auth.hint")}</p></div>`;
+  let st;
+  try {
+    st = await api("/auth/settings");
+  } catch (e) {
+    view.innerHTML = `<div class="panel"><h3>${t("auth.title")}</h3><p class="hint">${escapeHtml(e.message)}</p></div>`;
+    return;
+  }
+  const l = st.ldap || {};
+  const o = st.oidc || {};
+  const source = { db: t("auth.srcDb"), yaml: t("auth.srcYaml"), default: t("auth.srcDefault") }[st.source] || st.source;
+  const onoff = (on) => `<span class="badge ${on ? "ok" : ""}">${on ? "ON" : "OFF"}</span>`;
+  const active = st.active || {};
+  view.innerHTML = `
+    <div class="panel">
+      <h3>${t("auth.title")}</h3>
+      <p class="hint">${t("auth.hint")}</p>
+      <p class="hint">${t("auth.source")}: <span class="mono">${escapeHtml(source)}</span> · LDAP ${onoff(active.ldap)} · OIDC ${onoff(active.oidc)}</p>
+      <button class="ghost" id="auth-reset">${t("auth.reset")}</button>
+    </div>
+    <div class="panel">
+      <h3>AD / LDAP</h3>
+      <p class="hint">${t("auth.ldapNote")}</p>
+      <label><input type="checkbox" id="ldap-enabled" ${l.enabled ? "checked" : ""}> ${t("auth.enable")}</label>
+      <div class="row">
+        <div><label>URL</label><input id="ldap-url" value="${escapeHtml(l.url || "")}" placeholder="ldaps://dc.example.com:636"></div>
+        <div><label>Timeout (sec)</label><input id="ldap-timeout" type="number" value="${l.timeout_sec || 10}"></div>
+      </div>
+      <label><input type="checkbox" id="ldap-starttls" ${l.start_tls ? "checked" : ""}> StartTLS</label>
+      <label><input type="checkbox" id="ldap-skipverify" ${l.insecure_skip_verify ? "checked" : ""}> Insecure skip verify</label>
+      <div class="row">
+        <div><label>Bind DN</label><input id="ldap-bind-dn" value="${escapeHtml(l.bind_dn || "")}"></div>
+        <div><label>Bind password</label><input id="ldap-bind-pass" type="password" placeholder="${l.bind_password_set ? t("auth.keepSecret") : ""}"></div>
+      </div>
+      <label><input type="checkbox" id="ldap-clear"> ${t("auth.clearSecret")}</label>
+      <div class="row">
+        <div><label>Base DN</label><input id="ldap-base-dn" value="${escapeHtml(l.base_dn || "")}"></div>
+        <div><label>User filter</label><input id="ldap-filter" value="${escapeHtml(l.user_filter || "(uid=%s)")}"></div>
+      </div>
+      <div class="row">
+        <div><label>User DN template (optional)</label><input id="ldap-user-dn" value="${escapeHtml(l.user_dn || "")}" placeholder="%s@example.com"></div>
+        <div><label>Required group (DN)</label><input id="ldap-required" value="${escapeHtml(l.required_group || "")}"></div>
+      </div>
+      <div class="row">
+        <div><label>Allowed groups (comma)</label><input id="ldap-groups" value="${escapeHtml((l.allowed_groups || []).join(", "))}"></div>
+        <div><label>Allowed users (comma)</label><input id="ldap-users" value="${escapeHtml((l.allowed_users || []).join(", "))}"></div>
+      </div>
+      <div class="row">
+        <div><label>Username attr</label><input id="ldap-userattr" value="${escapeHtml(l.username_attr || "uid")}"></div>
+        <div><label>Display name attr</label><input id="ldap-displayattr" value="${escapeHtml(l.display_name_attr || "displayName")}"></div>
+        <div><label>Email attr</label><input id="ldap-emailattr" value="${escapeHtml(l.email_attr || "mail")}"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>OIDC SSO</h3>
+      <p class="hint">${t("auth.oidcNote")}</p>
+      <label><input type="checkbox" id="oidc-enabled" ${o.enabled ? "checked" : ""}> ${t("auth.enable")}</label>
+      <label>Issuer</label><input id="oidc-issuer" value="${escapeHtml(o.issuer || "")}" placeholder="https://login.microsoftonline.com/&lt;tenant&gt;/v2.0">
+      <div class="row">
+        <div><label>Client ID</label><input id="oidc-client-id" value="${escapeHtml(o.client_id || "")}"></div>
+        <div><label>Client secret</label><input id="oidc-client-secret" type="password" placeholder="${o.client_secret_set ? t("auth.keepSecret") : ""}"></div>
+      </div>
+      <label><input type="checkbox" id="oidc-clear"> ${t("auth.clearSecret")}</label>
+      <label>Redirect URL</label><input id="oidc-redirect" value="${escapeHtml(o.redirect_url || "")}" placeholder="public_url + /api/v1/auth/oidc/callback">
+      <div class="row">
+        <div><label>Scopes (comma)</label><input id="oidc-scopes" value="${escapeHtml((o.scopes || []).join(", "))}"></div>
+        <div><label>Groups claim</label><input id="oidc-groups-claim" value="${escapeHtml(o.groups_claim || "groups")}"></div>
+      </div>
+      <div class="row">
+        <div><label>Username claim</label><input id="oidc-user-claim" value="${escapeHtml(o.username_claim || "preferred_username")}"></div>
+        <div><label>Display claim</label><input id="oidc-display-claim" value="${escapeHtml(o.display_name_claim || "name")}"></div>
+        <div><label>Email claim</label><input id="oidc-email-claim" value="${escapeHtml(o.email_claim || "email")}"></div>
+      </div>
+      <div class="row">
+        <div><label>Required group</label><input id="oidc-required" value="${escapeHtml(o.required_group || "")}"></div>
+        <div><label>Allowed groups (comma)</label><input id="oidc-groups" value="${escapeHtml((o.allowed_groups || []).join(", "))}"></div>
+      </div>
+      <div class="row">
+        <div><label>Allowed users (comma)</label><input id="oidc-users" value="${escapeHtml((o.allowed_users || []).join(", "))}"></div>
+        <div><label>Timeout (sec)</label><input id="oidc-timeout" type="number" value="${o.timeout_sec || 10}"></div>
+      </div>
+      <label><input type="checkbox" id="oidc-skipverify" ${o.insecure_skip_verify ? "checked" : ""}> Insecure skip verify</label>
+    </div>
+    <div class="panel actions">
+      <button class="primary" id="auth-save">${t("btn.save")}</button>
+    </div>`;
+
+  $("#auth-reset").onclick = async () => {
+    if (!confirm(t("auth.resetConfirm"))) return;
+    try {
+      await api("/auth/settings", { method: "DELETE" });
+      await loadAuthInfo();
+      await renderAuth();
+    } catch (e) { alert(e.message); }
+  };
+  $("#auth-save").onclick = async () => {
+    const body = {
+      ldap: {
+        enabled: authChecked("ldap-enabled"),
+        url: authVal("ldap-url").trim(),
+        start_tls: authChecked("ldap-starttls"),
+        insecure_skip_verify: authChecked("ldap-skipverify"),
+        bind_dn: authVal("ldap-bind-dn").trim(),
+        bind_password: authVal("ldap-bind-pass"),
+        bind_password_clear: authChecked("ldap-clear"),
+        base_dn: authVal("ldap-base-dn").trim(),
+        user_filter: authVal("ldap-filter").trim(),
+        user_dn: authVal("ldap-user-dn").trim(),
+        required_group: authVal("ldap-required").trim(),
+        allowed_groups: authList("ldap-groups"),
+        allowed_users: authList("ldap-users"),
+        username_attr: authVal("ldap-userattr").trim(),
+        display_name_attr: authVal("ldap-displayattr").trim(),
+        email_attr: authVal("ldap-emailattr").trim(),
+        timeout_sec: authNum("ldap-timeout", 10),
+      },
+      oidc: {
+        enabled: authChecked("oidc-enabled"),
+        issuer: authVal("oidc-issuer").trim(),
+        client_id: authVal("oidc-client-id").trim(),
+        client_secret: authVal("oidc-client-secret"),
+        client_secret_clear: authChecked("oidc-clear"),
+        redirect_url: authVal("oidc-redirect").trim(),
+        scopes: authList("oidc-scopes"),
+        username_claim: authVal("oidc-user-claim").trim(),
+        display_name_claim: authVal("oidc-display-claim").trim(),
+        email_claim: authVal("oidc-email-claim").trim(),
+        groups_claim: authVal("oidc-groups-claim").trim(),
+        required_group: authVal("oidc-required").trim(),
+        allowed_groups: authList("oidc-groups"),
+        allowed_users: authList("oidc-users"),
+        insecure_skip_verify: authChecked("oidc-skipverify"),
+        timeout_sec: authNum("oidc-timeout", 10),
+      },
+    };
+    try {
+      await api("/auth/settings", { method: "PUT", body: JSON.stringify(body) });
+      alert(t("auth.saved"));
+      await loadAuthInfo();
+      await renderAuth();
     } catch (e) { alert(e.message); }
   };
 }

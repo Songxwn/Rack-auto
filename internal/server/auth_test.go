@@ -173,6 +173,57 @@ func TestAuthConfigEndpoint(t *testing.T) {
 	}
 }
 
+func TestAuthSettingsRoundTrip(t *testing.T) {
+	h := testHandler(t)
+	rec := doReq(h, "GET", "/api/v1/auth/settings", "", "", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("auth settings without login: %d", rec.Code)
+	}
+
+	rec = doReq(h, "POST", "/api/v1/login", `{"username":"admin","password":"admin"}`, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	ck := cookieFrom(rec)
+
+	rec = doReq(h, "GET", "/api/v1/auth/settings", "", ck, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"source":"default"`) {
+		t.Fatalf("default settings: %d %s", rec.Code, rec.Body.String())
+	}
+
+	bad := `{"ldap":{"enabled":true},"oidc":{"enabled":false}}`
+	rec = doReq(h, "PUT", "/api/v1/auth/settings", bad, ck, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid ldap config should be rejected: %d %s", rec.Code, rec.Body.String())
+	}
+
+	good := `{"ldap":{"enabled":true,"url":"ldap://127.0.0.1:389","bind_dn":"cn=svc,dc=example","bind_password":"secret","base_dn":"dc=example","user_filter":"(uid=%s)","timeout_sec":5},"oidc":{"enabled":false}}`
+	rec = doReq(h, "PUT", "/api/v1/auth/settings", good, ck, nil)
+	if rec.Code != 200 {
+		t.Fatalf("save auth config: %d %s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["source"] != "db" {
+		t.Fatalf("source=%v", out["source"])
+	}
+	active, _ := out["active"].(map[string]any)
+	if active["ldap"] != true {
+		t.Fatalf("ldap should be active: %v", out)
+	}
+	ldap, _ := out["ldap"].(map[string]any)
+	if ldap["bind_password"] != "" || ldap["bind_password_set"] != true {
+		t.Fatalf("secret must be masked: %v", ldap)
+	}
+
+	rec = doReq(h, "DELETE", "/api/v1/auth/settings", "", ck, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"source":"default"`) {
+		t.Fatalf("reset settings: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestAPITokenStillOpensConsole(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()

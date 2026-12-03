@@ -237,13 +237,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	sessUser, method, subject := "", "", ""
 	if user != "" && pass != "" && user == wantUser && cryptpw.Compare(hash, pass) {
 		sessUser, method = wantUser, authLocal
-	} else if user != "" && pass != "" && s.Authn != nil && s.Authn.LDAP != nil {
-		res, err := s.Authn.LDAP.Authenticate(r.Context(), user, pass)
-		switch {
-		case err == nil:
-			sessUser, method, subject = res.Username, authLDAP, res.Subject
-		case errors.Is(err, authn.ErrUnavailable):
-			log.Printf("ldap login %s: %v", user, err)
+	} else if user != "" && pass != "" {
+		if mgr := s.authManager(); mgr != nil && mgr.LDAP != nil {
+			res, err := mgr.LDAP.Authenticate(r.Context(), user, pass)
+			switch {
+			case err == nil:
+				sessUser, method, subject = res.Username, authLDAP, res.Subject
+			case errors.Is(err, authn.ErrUnavailable):
+				log.Printf("ldap login %s: %v", user, err)
+			}
 		}
 	}
 	if sessUser == "" {
