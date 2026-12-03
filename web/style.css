@@ -638,6 +638,8 @@ h4 { margin-top: 16px; color: var(--amber); }
 .login-card .hint { font-size: 16px; line-height: 1.65; }
 .login-card label { font-size: 15px; }
 .login-card .primary { width: 100%; margin-top: 16px; padding: 12px 16px; font-size: 16px; }
+.login-card .ghost { width: 100%; margin-top: 10px; padding: 11px 16px; font-size: 15px; }
+.login-card #login-auth-hint { margin: 10px 0 0; }
 .login-card input { font-size: 16px; padding: 12px 14px; }
 .login-err {
   min-height: 1.3em;

@@ -23,6 +23,12 @@ func TestExampleYAMLParses(t *testing.T) {
 	if cfg.Bootstrap.UbuntuRelease != "26.04.1" {
 		t.Fatalf("ubuntu_release=%q", cfg.Bootstrap.UbuntuRelease)
 	}
+	if cfg.Auth.LDAP.UserFilter != "(sAMAccountName=%s)" {
+		t.Fatalf("example ldap filter=%q", cfg.Auth.LDAP.UserFilter)
+	}
+	if cfg.Auth.OIDC.UsernameClaim != "preferred_username" {
+		t.Fatalf("example oidc claim=%q", cfg.Auth.OIDC.UsernameClaim)
+	}
 }
 
 func TestLoadExpandsIndentTabs(t *testing.T) {

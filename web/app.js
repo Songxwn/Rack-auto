@@ -14,6 +14,8 @@ const kickers = {
 let current = "dash";
 let cache = { machines: [], images: [], jobs: [], events: [], overview: {}, catalog: [], templates: [], kmsKeys: [] };
 let authed = false;
+let authMethod = "local";
+let authInfo = { local: true, ldap: false, oidc: false, oidc_login_url: "/api/v1/auth/oidc/login" };
 
 function pageTitle(name) {
   return t("title." + name);
@@ -2096,6 +2098,22 @@ function setWho(name) {
   if (el) el.textContent = name || "—";
 }
 
+async function loadAuthInfo() {
+  try {
+    const info = await fetch("/api/v1/auth/config").then(r => (r.ok ? r.json() : null));
+    if (info) authInfo = info;
+  } catch (e) {}
+  const sso = $("#login-sso");
+  if (sso) {
+    sso.classList.toggle("hidden", !authInfo.oidc);
+    sso.onclick = () => {
+      if (authInfo.oidc) location.href = authInfo.oidc_login_url || "/api/v1/auth/oidc/login";
+    };
+  }
+  const hint = $("#login-auth-hint");
+  if (hint) hint.textContent = authInfo.ldap ? t("login.ldapHint") : "";
+}
+
 function showLogin(msg) {
   authed = false;
   const box = $("#login");
@@ -2130,6 +2148,7 @@ async function doLogin() {
     }
     const out = text ? JSON.parse(text) : {};
     if ($("#login-pass")) $("#login-pass").value = "";
+    authMethod = out.method || "local";
     setWho(out.username || username);
     authed = true;
     hideLogin();
@@ -2141,6 +2160,10 @@ async function doLogin() {
 }
 
 function accountForm() {
+  if (authMethod !== "local") {
+    openModal(`<h3>${t("acc.title")}</h3><p class="hint">${t("acc.external")}</p>`);
+    return;
+  }
   const cur = ($("#who") && $("#who").textContent !== "—" ? $("#who").textContent : "admin") || "admin";
   openModal(`
     <h3>${t("acc.title")}</h3>
@@ -2175,6 +2198,7 @@ function accountForm() {
 
 async function boot() {
   try { applyChrome(); } catch (e) {}
+  await loadAuthInfo();
   fetch("/api/v1/health").then(r => r.json()).then(h => {
     if (h && h.version) {
       setVersion(h.version);
@@ -2186,6 +2210,7 @@ async function boot() {
     const sess = await fetch("/api/v1/session").then(r => r.json());
     if (sess && sess.authenticated) {
       setWho(sess.username);
+      authMethod = sess.method || "local";
       authed = true;
       hideLogin();
       await load();
@@ -2193,7 +2218,9 @@ async function boot() {
       return;
     }
   } catch (e) {}
-  showLogin();
+  const ssoError = new URLSearchParams(location.search).get("sso_error");
+  showLogin(ssoError ? t("login.ssoFail") : "");
+  if (ssoError) history.replaceState({}, "", location.pathname + location.hash);
 }
 
 if ($("#login-go")) $("#login-go").onclick = doLogin;
@@ -2203,6 +2230,7 @@ if ($("#account")) $("#account").onclick = () => { if (authed) accountForm(); };
 if ($("#logout")) $("#logout").onclick = async () => {
   try { await fetch("/api/v1/logout", { method: "POST" }); } catch (e) {}
   closeModal();
+  authMethod = "local";
   setWho("—");
   showLogin();
 };

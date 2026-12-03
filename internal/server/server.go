@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Songxwn/Rack-auto/internal/authn"
 	"github.com/Songxwn/Rack-auto/internal/bmc"
 	"github.com/Songxwn/Rack-auto/internal/config"
 	"github.com/Songxwn/Rack-auto/internal/imageinspect"
@@ -31,6 +32,7 @@ type Server struct {
 	Cfg     config.Config
 	Store   *store.Store
 	Netboot *netboot.Service
+	Authn   *authn.Manager
 	Version string
 
 	sessMu     sync.Mutex
@@ -47,6 +49,11 @@ func New(cfg config.Config, st *store.Store, nb *netboot.Service) *Server {
 		sessions:   map[string]webSession{},
 		loginFails: map[string]loginGuard{},
 	}
+	a, err := authn.New(cfg)
+	if err != nil {
+		log.Printf("external auth: %v", err)
+	}
+	s.Authn = a
 	if err := s.ensureWebAccount(); err != nil {
 		log.Printf("web account: %v", err)
 	}
@@ -59,6 +66,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
+	mux.HandleFunc("GET /api/v1/auth/config", s.authConfig)
+	mux.HandleFunc("GET /api/v1/auth/oidc/login", s.oidcLogin)
+	mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.oidcCallback)
 	mux.HandleFunc("PUT /api/v1/account", s.webAuth(s.putAccount))
 
 	mux.HandleFunc("GET /api/v1/overview", s.webAuth(s.overview))
