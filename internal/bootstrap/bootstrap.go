@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/Songxwn/Rack-auto/internal/config"
@@ -90,6 +91,11 @@ func buildAgents(cfg config.Config, src string) error {
 			return nil
 		}
 		return fmt.Errorf("no cmd/rackauto-agent source and no prebuilt agent; copy Release rackauto-agent to %s/<arch>/rackauto-agent", cfg.AgentDir())
+	}
+	// `go build cmd/...` is an import path, not a directory: keep it relative
+	// so `bootstrap` from the repo root does not look for a std package.
+	if !filepath.IsAbs(pkg) && !strings.HasPrefix(pkg, ".") {
+		pkg = "." + string(os.PathSeparator) + pkg
 	}
 	if _, err := exec.LookPath("go"); err != nil {
 		if haveLinuxAgent(cfg) {
