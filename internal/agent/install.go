@@ -41,7 +41,7 @@ func (c *Client) RunInstall(ctx context.Context, job *model.AgentJob) error {
 		c.Log(job.ID, line)
 	}
 	progress := func(n int, msg string) {
-		log(msg)
+		log("%s", msg)
 		c.Progress(job.ID, n, msg)
 	}
 
