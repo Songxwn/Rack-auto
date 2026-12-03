@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +29,8 @@ func main() {
 		switch os.Args[1] {
 		case "bootstrap":
 			os.Exit(runBootstrap(os.Args[2:]))
+		case "iso":
+			os.Exit(runISO(os.Args[2:]))
 		case "version", "-version", "--version":
 			fmt.Println("rackauto", Version)
 			return
@@ -137,12 +140,85 @@ func runBootstrap(args []string) int {
 	return 0
 }
 
+func runISO(args []string) int {
+	fs := flag.NewFlagSet("iso", flag.ExitOnError)
+	cfgPath := fs.String("config", env("RACKAUTO_CONFIG", "configs/rackauto.yaml"), "config file")
+	dataDir := fs.String("data-dir", "", "data directory")
+	out := fs.String("out", "", "output ISO path (default rackauto-ramos-<arch>.iso)")
+	server := fs.String("server", "", "control-plane URL reachable from the machine (default public_url)")
+	token := fs.String("token", "", "API token baked into the ISO (default api_token)")
+	arch := fs.String("arch", "x86_64", "x86_64 or aarch64")
+	mac := fs.String("mac", "", "target MAC (optional; otherwise the selected NIC MAC is used)")
+	iface := fs.String("iface", "", "boot NIC name, e.g. eth0 / enp1s0")
+	ifaceMAC := fs.String("iface-mac", "", "boot NIC MAC (alternative to -iface)")
+	vlan := fs.Int("vlan", 0, "802.1Q VLAN ID on the boot NIC (1-4094)")
+	ip := fs.String("ip", "", "static address in CIDR, e.g. 10.0.0.5/24 (empty = DHCP)")
+	gw := fs.String("gw", "", "default gateway for a static address")
+	dns := fs.String("dns", "", "DNS servers, comma separated, e.g. 10.0.0.1,8.8.8.8")
+	dhcp := fs.Bool("dhcp", false, "force DHCP even when -ip is set")
+	label := fs.String("label", "RACKAUTO", "ISO volume label")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Println(err)
+		return 1
+	}
+	if *dataDir != "" {
+		cfg.DataDir = *dataDir
+	}
+	if *server == "" {
+		*server = cfg.PublicURL
+	}
+	if *token == "" {
+		*token = cfg.APIToken
+	}
+	if err := cfg.EnsureDirs(); err != nil {
+		log.Println(err)
+		return 1
+	}
+	opts := bootstrap.ISOOptions{
+		Arch:        *arch,
+		Out:         *out,
+		ServerURL:   *server,
+		Token:       *token,
+		MAC:         *mac,
+		Iface:       *iface,
+		IfaceMAC:    *ifaceMAC,
+		VLAN:        *vlan,
+		Address:     *ip,
+		Gateway:     *gw,
+		DNS:         splitDNS(*dns),
+		DHCP:        *dhcp,
+		VolumeLabel: *label,
+	}
+	path, err := bootstrap.BuildISO(cfg, opts)
+	if err != nil {
+		log.Println(err)
+		return 1
+	}
+	fmt.Println("ISO ready:", path)
+	return 0
+}
+
+func splitDNS(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 func usage() {
 	fmt.Fprintf(os.Stderr, `Rack-auto %s - bare-metal iPXE provisioner
 
 Usage:
   rackauto serve [flags]      start control plane (HTTP / TFTP / optional DHCP)
   rackauto bootstrap [flags]  install local iPXE, cache Ubuntu RAMOS, build agent
+  rackauto iso [flags]        build a BIOS+UEFI bootable RAMOS ISO (no PXE needed)
   rackauto version
 
 Flags:
@@ -151,6 +227,19 @@ Flags:
   -public-url string   URL machines can reach
   -data-dir string     data directory
   -offline             bootstrap without Internet (need cached Ubuntu live-server)
+
+ISO flags:
+  -out string          output ISO (default rackauto-ramos-<arch>.iso)
+  -server string       control-plane URL baked into the ISO
+  -token string        API token baked into the ISO
+  -arch string         x86_64 or aarch64 (default x86_64)
+  -iface string        boot NIC name, e.g. eth0
+  -iface-mac string    boot NIC MAC instead of a name
+  -vlan int            802.1Q VLAN on the boot NIC (1-4094)
+  -ip string           static CIDR, e.g. 10.0.0.5/24 (empty = DHCP)
+  -gw string           default gateway for -ip
+  -dns string          comma-separated DNS servers
+  -dhcp                force DHCP even when -ip is set
 `, Version)
 }
 

@@ -17,6 +17,7 @@
 9. [配置 DHCP](#9-配置-dhcp)
 10. [第一次装机](#10-第一次装机)
     - [Windows Server 2019–2025](#105-windows-server-2019-2025)
+    - [没有 PXE：ISO 启动 RAMOS](#106-没有-pxeiso-启动-ramos)
 11. [自己用 KVM 做装机镜像](#11-自己用-kvm-做装机镜像)
 12. [用 systemd 长期跑](#12-用-systemd-长期跑)
 13. [升级控制面（下载二进制覆盖）](#13-升级控制面下载二进制覆盖)
@@ -491,6 +492,65 @@ WinPE 的 `diskpart` 用 **磁盘序号**，不是 Linux 的 `/dev/sda`。向导
 - 不要用 Linux Agent 去写 Windows 盘；领到 Windows 任务时 Agent 会拒绝。
 - 不要用 Windows 10/11 客户端 ISO 当 Server（检测会警告没有 Server edition）。
 - 本轮不做 sysprep VHDX、ARM64 Windows、拆分的 `install.swm`。
+
+### 10.6 没有 PXE：ISO 启动 RAMOS
+
+机器不能或不方便 PXE（例如网络里没有 DHCP、要指定网卡或 VLAN 才能到控制面）时，可以把同一套 RAMOS 打成可启动 ISO，用 U 盘、虚拟光驱或 BMC 的虚拟介质启动。进内存后 Agent、装机任务和 PXE 完全一样，区别只是内核与 casper 从本地 ISO 读。
+
+**生成 ISO（在 Linux 控制面，已跑过 bootstrap）**
+
+```bash
+sudo apt-get install -y xorriso      # 生成引导镜像
+rackauto iso -config configs/rackauto.yaml -out /tmp/rackauto-ramos.iso
+```
+
+默认取 `public_url` / `api_token`，网络用 DHCP，自动选第一块有链路的物理网卡。
+
+指定网卡、VLAN 和静态地址：
+
+```bash
+rackauto iso \
+  -server http://10.0.0.50:8080 -token "$API_TOKEN" \
+  -iface enp1s0 -vlan 100 \
+  -ip 10.0.0.25/24 -gw 10.0.0.1 -dns 10.0.0.1,8.8.8.8 \
+  -out rackauto-ramos.iso
+```
+
+- `-vlan` 建在 `-iface` 上，接口名是 `enp1s0.100`；也可以改用 `-iface-mac aa:bb:cc:dd:ee:ff`。
+- 只写 `-vlan` 不写 `-iface` 时，自动选第一块物理网卡。
+- `-ip` 留空就是 DHCP；写了 `-ip` 没写 `-dhcp` 就是静态。`-dhcp` 用于“有地址但仍然走 DHCP”的现场。
+- ARM 服务器用 `-arch aarch64`（只有 UEFI 引导）。
+
+写 U 盘或挂虚拟光驱：
+
+```bash
+sudo dd if=rackauto-ramos.iso of=/dev/sdX bs=4M status=progress oflag=sync
+```
+
+`/dev/sdX` 是整块 U 盘，不是分区，写入会清空它。ISO 同时支持 BIOS 与 UEFI；虚拟机直接把 ISO 挂到虚拟光驱即可。
+
+**启动菜单与内核参数**
+
+默认菜单项使用打包时的网络配置；有自定义网络时会多一项「DHCP, auto NIC」用于现场排错。也可以按 `e` 临时编辑内核参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `rackauto_url` | 控制面 URL（必填） |
+| `rackauto_token` | API token |
+| `rackauto_iface` / `rackauto_iface_mac` | 启动网卡名字 / MAC |
+| `rackauto_vlan` | 802.1Q VLAN ID（1–4094） |
+| `rackauto_ip` | 静态地址 CIDR，例如 `10.0.0.25/24`；留空 = DHCP |
+| `rackauto_gw` | 静态地址的默认网关 |
+| `rackauto_dns` | DNS，逗号分隔 |
+| `rackauto_dhcp=1` | 强制 DHCP（即使写了 `rackauto_ip`） |
+| `rackauto_mac` | 覆盖上报给控制面的 MAC |
+
+**注意**
+
+- ISO 里写入了 `api_token`，按敏感文件保管；换 token 后要重新生成。
+- 生成 ISO 需要控制面已缓存 Ubuntu live-server ISO（`rackauto bootstrap` 跑过）并安装 `xorriso`；过程会临时占用约 2 倍 casper squashfs 的磁盘空间。
+- ISO 只带 casper 运行层，不含装机镜像；机器仍要能访问 `public_url`。
+- 大于 2GiB 的 ISO 不能作为单个 GitHub Release 资产上传，需要用 U 盘/内网分发。
 
 ---
 

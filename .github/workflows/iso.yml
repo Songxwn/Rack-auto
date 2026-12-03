@@ -1,0 +1,142 @@
+name: iso
+
+# Build a BIOS+UEFI bootable RAMOS ISO in CI (no local Go build needed).
+# Run it from Actions -> iso -> Run workflow. The ISO is uploaded as an
+# artifact; if it is larger than 2 GiB it is split into parts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Control-plane URL reachable by the machine (public_url)"
+        required: true
+        type: string
+      token:
+        description: "API token baked into the ISO (prefer the RACKAUTO_API_TOKEN secret)"
+        required: false
+        type: string
+      ubuntu_release:
+        description: "Ubuntu live-server release"
+        required: false
+        default: "26.04.1"
+        type: string
+      arch:
+        description: "RAMOS architecture"
+        required: true
+        default: "x86_64"
+        type: choice
+        options:
+          - x86_64
+          - aarch64
+      iface:
+        description: "Boot NIC name (empty = first physical NIC)"
+        required: false
+        type: string
+      iface_mac:
+        description: "Boot NIC MAC instead of a name"
+        required: false
+        type: string
+      vlan:
+        description: "802.1Q VLAN ID (empty = none)"
+        required: false
+        type: string
+      ip:
+        description: "Static address CIDR, e.g. 10.0.0.25/24 (empty = DHCP)"
+        required: false
+        type: string
+      gw:
+        description: "Default gateway for a static address"
+        required: false
+        type: string
+      dns:
+        description: "DNS servers, comma separated"
+        required: false
+        type: string
+      label:
+        description: "ISO volume label"
+        required: false
+        default: "RACKAUTO"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install ISO tooling
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xorriso
+
+      - name: Build rackauto
+        run: |
+          mkdir -p bin
+          go build -trimpath -ldflags "-s -w -X main.Version=${GITHUB_SHA::7}" -o bin/rackauto ./cmd/rackauto
+
+      - name: Write config
+        env:
+          SERVER: ${{ inputs.server }}
+          TOKEN: ${{ secrets.RACKAUTO_API_TOKEN || inputs.token }}
+          RELEASE: ${{ inputs.ubuntu_release }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          mkdir -p configs
+          cat > configs/rackauto.yaml <<EOF
+          listen: ":8080"
+          public_url: "${SERVER}"
+          data_dir: "./data"
+          api_token: "${TOKEN}"
+          bootstrap:
+            ubuntu_release: "${RELEASE}"
+            ubuntu_arches: ["${ARCH}"]
+          EOF
+
+      - name: Cache Ubuntu RAMOS
+        run: ./bin/rackauto bootstrap -config configs/rackauto.yaml
+
+      - name: Build ISO
+        env:
+          SERVER: ${{ inputs.server }}
+          TOKEN: ${{ secrets.RACKAUTO_API_TOKEN || inputs.token }}
+          ARCH: ${{ inputs.arch }}
+          IFACE: ${{ inputs.iface }}
+          IFACE_MAC: ${{ inputs.iface_mac }}
+          VLAN: ${{ inputs.vlan }}
+          IP: ${{ inputs.ip }}
+          GW: ${{ inputs.gw }}
+          DNS: ${{ inputs.dns }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          mkdir -p out
+          ./bin/rackauto iso -config configs/rackauto.yaml \
+            -server "${SERVER}" -token "${TOKEN}" -arch "${ARCH}" \
+            -iface "${IFACE}" -iface-mac "${IFACE_MAC}" -vlan "${VLAN:-0}" \
+            -ip "${IP}" -gw "${GW}" -dns "${DNS}" -label "${LABEL}" \
+            -out "out/rackauto-ramos-${ARCH}.iso"
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p dist
+          iso="out/rackauto-ramos-${{ inputs.arch }}.iso"
+          ls -lh "$iso"
+          if [ "$(stat -c%s "$iso")" -gt 2000000000 ]; then
+            split -b 1900M "$iso" "dist/rackauto-ramos-${{ inputs.arch }}.iso.part-"
+            echo "ISO exceeded 2 GiB; artifact is split. Rejoin with: cat parts > iso" > dist/README.txt
+          else
+            cp "$iso" dist/
+          fi
+          (cd dist && sha256sum * > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rackauto-ramos-${{ inputs.arch }}
+          path: dist/*
+          retention-days: 7
+          compression-level: 0

@@ -118,6 +118,26 @@ sudo ./bin/rackauto serve -config configs/rackauto.yaml
 
 接着在「机器」里登记 BMC（或让服务器 PXE 一次自动报到），在「镜像」登记 cloud 镜像 URL 或上传自己用 KVM 导出的 qcow2（[怎么做镜像](docs/deploy.md#11-自己用-kvm-做装机镜像)），Windows Server 则上传官方 ISO（[Windows Server 装机](docs/deploy.md#105-windows-server-2019-2025)），到「装机」填用户后下发。逐步点击说明在 [第一次装机](docs/deploy.md#10-第一次装机)。
 
+### 6. 不方便 PXE：ISO 启动 RAMOS
+
+同一套 RAMOS 也可以打成 BIOS+UEFI 可启动 ISO，用 U 盘、虚拟光驱或 BMC 虚拟介质启动。需要控制面已经跑过 `bootstrap`，并安装 `xorriso`：
+
+```bash
+sudo apt-get install -y xorriso
+./bin/rackauto iso -config configs/rackauto.yaml -out rackauto-ramos.iso
+```
+
+默认用 DHCP。要指定网卡、VLAN 或静态地址：
+
+```bash
+./bin/rackauto iso -config configs/rackauto.yaml \
+  -iface enp1s0 -vlan 100 \
+  -ip 10.0.0.25/24 -gw 10.0.0.1 -dns 10.0.0.1,8.8.8.8 \
+  -out rackauto-ramos.iso
+```
+
+启动菜单有「打包配置」和「DHCP 自动网卡」两项，也可以在 GRUB 里临时改内核参数（`rackauto_iface` / `rackauto_vlan` / `rackauto_ip` 等）。详见 [ISO 启动 RAMOS](docs/deploy.md#106-没有-pxeiso-启动-ramos)。
+
 ## 常用配置
 
 完整示例见 `configs/rackauto.example.yaml`。Web「网络引导」里改的 DHCP 会存进数据库，优先于 YAML。
