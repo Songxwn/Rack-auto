@@ -5,6 +5,9 @@ name: iso
 # artifact; if it is larger than 2 GiB it is split into parts.
 
 on:
+  push:
+    tags:
+      - "iso-*"
   workflow_dispatch:
     inputs:
       server:
@@ -82,10 +85,10 @@ jobs:
 
       - name: Write config
         env:
-          SERVER: ${{ inputs.server }}
+          SERVER: ${{ inputs.server || 'http://127.0.0.1:8080' }}
           TOKEN: ${{ secrets.RACKAUTO_API_TOKEN || inputs.token }}
-          RELEASE: ${{ inputs.ubuntu_release }}
-          ARCH: ${{ inputs.arch }}
+          RELEASE: ${{ inputs.ubuntu_release || '26.04.1' }}
+          ARCH: ${{ inputs.arch || 'x86_64' }}
         run: |
           mkdir -p configs
           cat > configs/rackauto.yaml <<EOF
@@ -103,16 +106,16 @@ jobs:
 
       - name: Build ISO
         env:
-          SERVER: ${{ inputs.server }}
+          SERVER: ${{ inputs.server || 'http://127.0.0.1:8080' }}
           TOKEN: ${{ secrets.RACKAUTO_API_TOKEN || inputs.token }}
-          ARCH: ${{ inputs.arch }}
+          ARCH: ${{ inputs.arch || 'x86_64' }}
           IFACE: ${{ inputs.iface }}
           IFACE_MAC: ${{ inputs.iface_mac }}
           VLAN: ${{ inputs.vlan }}
           IP: ${{ inputs.ip }}
           GW: ${{ inputs.gw }}
           DNS: ${{ inputs.dns }}
-          LABEL: ${{ inputs.label }}
+          LABEL: ${{ inputs.label || 'RACKAUTO' }}
         run: |
           mkdir -p out
           ./bin/rackauto iso -config configs/rackauto.yaml \
@@ -124,10 +127,10 @@ jobs:
       - name: Prepare artifact
         run: |
           mkdir -p dist
-          iso="out/rackauto-ramos-${{ inputs.arch }}.iso"
+          iso="out/rackauto-ramos-${{ inputs.arch || 'x86_64' }}.iso"
           ls -lh "$iso"
           if [ "$(stat -c%s "$iso")" -gt 2000000000 ]; then
-            split -b 1900M "$iso" "dist/rackauto-ramos-${{ inputs.arch }}.iso.part-"
+            split -b 1900M "$iso" "dist/rackauto-ramos-${{ inputs.arch || 'x86_64' }}.iso.part-"
             echo "ISO exceeded 2 GiB; artifact is split. Rejoin with: cat parts > iso" > dist/README.txt
           else
             cp "$iso" dist/
@@ -136,7 +139,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: rackauto-ramos-${{ inputs.arch }}
+          name: rackauto-ramos-${{ inputs.arch || 'x86_64' }}
           path: dist/*
           retention-days: 7
           compression-level: 0
