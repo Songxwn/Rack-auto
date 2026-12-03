@@ -78,9 +78,13 @@ func TestNewLDAPValidation(t *testing.T) {
 	if _, err := newLDAP(direct); err != nil {
 		t.Fatalf("direct bind config: %v", err)
 	}
-	direct.UserDN = "%s"
+	direct.UserDN = "user"
 	if _, err := newLDAP(direct); err == nil {
 		t.Fatal("user_dn without a placeholder must be rejected")
+	}
+	direct.UserDN = "%s%s"
+	if _, err := newLDAP(direct); err == nil {
+		t.Fatal("user_dn with two placeholders must be rejected")
 	}
 }
 
