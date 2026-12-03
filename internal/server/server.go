@@ -39,6 +39,7 @@ type Server struct {
 	sessions   map[string]webSession
 	loginMu    sync.Mutex
 	loginFails map[string]loginGuard
+	authMu     sync.RWMutex
 }
 
 func New(cfg config.Config, st *store.Store, nb *netboot.Service) *Server {
@@ -49,15 +50,28 @@ func New(cfg config.Config, st *store.Store, nb *netboot.Service) *Server {
 		sessions:   map[string]webSession{},
 		loginFails: map[string]loginGuard{},
 	}
-	a, err := authn.New(cfg)
+	a, _ := s.effectiveAuth()
+	mgr, err := authn.New(a)
 	if err != nil {
 		log.Printf("external auth: %v", err)
 	}
-	s.Authn = a
+	s.Authn = mgr
 	if err := s.ensureWebAccount(); err != nil {
 		log.Printf("web account: %v", err)
 	}
 	return s
+}
+
+func (s *Server) authManager() *authn.Manager {
+	s.authMu.RLock()
+	defer s.authMu.RUnlock()
+	return s.Authn
+}
+
+func (s *Server) setAuthManager(m *authn.Manager) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.Authn = m
 }
 
 func (s *Server) Handler() http.Handler {
@@ -67,6 +81,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
 	mux.HandleFunc("GET /api/v1/auth/config", s.authConfig)
+	mux.HandleFunc("GET /api/v1/auth/settings", s.webAuth(s.getAuthSettings))
+	mux.HandleFunc("PUT /api/v1/auth/settings", s.webAuth(s.putAuthSettings))
+	mux.HandleFunc("DELETE /api/v1/auth/settings", s.webAuth(s.resetAuthSettings))
 	mux.HandleFunc("GET /api/v1/auth/oidc/login", s.oidcLogin)
 	mux.HandleFunc("GET /api/v1/auth/oidc/callback", s.oidcCallback)
 	mux.HandleFunc("PUT /api/v1/account", s.webAuth(s.putAccount))

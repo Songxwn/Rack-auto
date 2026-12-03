@@ -35,7 +35,7 @@ func TestAuthRedirectExplicit(t *testing.T) {
 	c := Default()
 	c.PublicURL = "https://rackauto.example.com/"
 	c.Auth.OIDC.RedirectURL = "https://sso.example.com/callback"
-	c.normalize()
+	c.Auth.Normalize(c.PublicURL)
 	if c.Auth.OIDC.RedirectURL != "https://sso.example.com/callback" {
 		t.Fatalf("explicit redirect was overwritten: %q", c.Auth.OIDC.RedirectURL)
 	}

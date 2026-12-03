@@ -111,7 +111,7 @@ func (c *Config) normalize() {
 		c.Bootstrap.UbuntuArches = []string{"x86_64"}
 	}
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
-	c.Auth.normalize(c.PublicURL)
+	c.Auth.Normalize(c.PublicURL)
 }
 
 // expandYAMLIndentTabs turns leading tabs into two spaces.

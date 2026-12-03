@@ -6,54 +6,56 @@ import (
 )
 
 // Auth configures optional external authentication. The built-in local
-// account keeps working as a break-glass login, unless it is disabled by an
-// operator upstream (there is no such switch yet).
+// account keeps working as a break-glass login.
 type Auth struct {
-	LDAP LDAPAuth `yaml:"ldap"`
-	OIDC OIDCAuth `yaml:"oidc"`
+	LDAP LDAPAuth `yaml:"ldap" json:"ldap"`
+	OIDC OIDCAuth `yaml:"oidc" json:"oidc"`
 }
 
 // LDAPAuth authenticates console users against AD / OpenLDAP.
 type LDAPAuth struct {
-	Enabled            bool     `yaml:"enabled"`
-	URL                string   `yaml:"url"` // ldap:// or ldaps://
-	StartTLS           bool     `yaml:"start_tls"`
-	InsecureSkipVerify bool     `yaml:"insecure_skip_verify"`
-	BindDN             string   `yaml:"bind_dn"`
-	BindPassword       string   `yaml:"bind_password"`
-	BaseDN             string   `yaml:"base_dn"`
-	UserFilter         string   `yaml:"user_filter"` // exactly one %s
-	UserDN             string   `yaml:"user_dn"`     // alternative to search; one %s
-	RequiredGroup      string   `yaml:"required_group"`
-	AllowedGroups      []string `yaml:"allowed_groups"`
-	AllowedUsers       []string `yaml:"allowed_users"`
-	UsernameAttr       string   `yaml:"username_attr"`
-	DisplayNameAttr    string   `yaml:"display_name_attr"`
-	EmailAttr          string   `yaml:"email_attr"`
-	TimeoutSec         int      `yaml:"timeout_sec"`
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	URL                string   `yaml:"url" json:"url"` // ldap:// or ldaps://
+	StartTLS           bool     `yaml:"start_tls" json:"start_tls"`
+	InsecureSkipVerify bool     `yaml:"insecure_skip_verify" json:"insecure_skip_verify"`
+	BindDN             string   `yaml:"bind_dn" json:"bind_dn"`
+	BindPassword       string   `yaml:"bind_password" json:"bind_password"`
+	ClearBindPassword  bool     `yaml:"-" json:"bind_password_clear,omitempty"`
+	BaseDN             string   `yaml:"base_dn" json:"base_dn"`
+	UserFilter         string   `yaml:"user_filter" json:"user_filter"` // exactly one %s
+	UserDN             string   `yaml:"user_dn" json:"user_dn"`         // alternative to search; one %s
+	RequiredGroup      string   `yaml:"required_group" json:"required_group"`
+	AllowedGroups      []string `yaml:"allowed_groups" json:"allowed_groups"`
+	AllowedUsers       []string `yaml:"allowed_users" json:"allowed_users"`
+	UsernameAttr       string   `yaml:"username_attr" json:"username_attr"`
+	DisplayNameAttr    string   `yaml:"display_name_attr" json:"display_name_attr"`
+	EmailAttr          string   `yaml:"email_attr" json:"email_attr"`
+	TimeoutSec         int      `yaml:"timeout_sec" json:"timeout_sec"`
 }
 
 // OIDCAuth enables OpenID Connect single sign-on (Entra ID, Keycloak, Okta,
 // Auth0, Google, …). PKCE is always used.
 type OIDCAuth struct {
-	Enabled            bool     `yaml:"enabled"`
-	Issuer             string   `yaml:"issuer"`
-	ClientID           string   `yaml:"client_id"`
-	ClientSecret       string   `yaml:"client_secret"`
-	RedirectURL        string   `yaml:"redirect_url"`
-	Scopes             []string `yaml:"scopes"`
-	UsernameClaim      string   `yaml:"username_claim"`
-	DisplayNameClaim   string   `yaml:"display_name_claim"`
-	EmailClaim         string   `yaml:"email_claim"`
-	GroupsClaim        string   `yaml:"groups_claim"`
-	RequiredGroup      string   `yaml:"required_group"`
-	AllowedGroups      []string `yaml:"allowed_groups"`
-	AllowedUsers       []string `yaml:"allowed_users"`
-	InsecureSkipVerify bool     `yaml:"insecure_skip_verify"`
-	TimeoutSec         int      `yaml:"timeout_sec"`
+	Enabled            bool     `yaml:"enabled" json:"enabled"`
+	Issuer             string   `yaml:"issuer" json:"issuer"`
+	ClientID           string   `yaml:"client_id" json:"client_id"`
+	ClientSecret       string   `yaml:"client_secret" json:"client_secret"`
+	ClearClientSecret  bool     `yaml:"-" json:"client_secret_clear,omitempty"`
+	RedirectURL        string   `yaml:"redirect_url" json:"redirect_url"`
+	Scopes             []string `yaml:"scopes" json:"scopes"`
+	UsernameClaim      string   `yaml:"username_claim" json:"username_claim"`
+	DisplayNameClaim   string   `yaml:"display_name_claim" json:"display_name_claim"`
+	EmailClaim         string   `yaml:"email_claim" json:"email_claim"`
+	GroupsClaim        string   `yaml:"groups_claim" json:"groups_claim"`
+	RequiredGroup      string   `yaml:"required_group" json:"required_group"`
+	AllowedGroups      []string `yaml:"allowed_groups" json:"allowed_groups"`
+	AllowedUsers       []string `yaml:"allowed_users" json:"allowed_users"`
+	InsecureSkipVerify bool     `yaml:"insecure_skip_verify" json:"insecure_skip_verify"`
+	TimeoutSec         int      `yaml:"timeout_sec" json:"timeout_sec"`
 }
 
-func (a *Auth) normalize(publicURL string) {
+// Normalize fills defaults and applies secret environment overrides.
+func (a *Auth) Normalize(publicURL string) {
 	if v := strings.TrimSpace(os.Getenv("RACKAUTO_LDAP_BIND_PASSWORD")); v != "" {
 		a.LDAP.BindPassword = v
 	}

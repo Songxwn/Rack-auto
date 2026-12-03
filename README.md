@@ -169,6 +169,7 @@ sudo apt-get install -y xorriso
 | POST | `/api/v1/login` | Web 登录（默认 admin / admin） |
 | GET | `/api/v1/session` | 当前登录状态（含 `method`） |
 | GET | `/api/v1/auth/config` | 登录页可用的外部认证方式（不返回密钥） |
+| GET/PUT/DELETE | `/api/v1/auth/settings` | Web 配置外部认证（存数据库，立即生效；密钥不回传） |
 | GET | `/api/v1/auth/oidc/login` | 跳转 OIDC 身份提供商 |
 | GET | `/api/v1/auth/oidc/callback` | OIDC 回调，签发控制台会话 |
 | PUT | `/api/v1/account` | 修改控制台用户名/密码（仅本地账号） |

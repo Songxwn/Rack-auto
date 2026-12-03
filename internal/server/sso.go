@@ -13,8 +13,9 @@ import (
 const oidcStateCookie = "rackauto_oidc_state"
 
 func (s *Server) authConfig(w http.ResponseWriter, _ *http.Request) {
-	ldap := s.Authn != nil && s.Authn.LDAP != nil
-	oidc := s.Authn != nil && s.Authn.OIDC != nil
+	mgr := s.authManager()
+	ldap := mgr != nil && mgr.LDAP != nil
+	oidc := mgr != nil && mgr.OIDC != nil
 	writeJSON(w, 200, map[string]any{
 		"local":          true,
 		"ldap":           ldap,
@@ -32,7 +33,8 @@ func randomToken(bytes int) (string, error) {
 }
 
 func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
-	if s.Authn == nil || s.Authn.OIDC == nil {
+	mgr := s.authManager()
+	if mgr == nil || mgr.OIDC == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -63,11 +65,12 @@ func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		c.Secure = true
 	}
 	http.SetCookie(w, c)
-	http.Redirect(w, r, s.Authn.OIDC.AuthCodeURL(state, nonce, verifier), http.StatusFound)
+	http.Redirect(w, r, mgr.OIDC.AuthCodeURL(state, nonce, verifier), http.StatusFound)
 }
 
 func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
-	if s.Authn == nil || s.Authn.OIDC == nil {
+	mgr := s.authManager()
+	if mgr == nil || mgr.OIDC == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -105,7 +108,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		fail("missing code", nil)
 		return
 	}
-	res, err := s.Authn.OIDC.Exchange(r.Context(), code, nonce, verifier)
+	res, err := mgr.OIDC.Exchange(r.Context(), code, nonce, verifier)
 	if err != nil {
 		fail("exchange", err)
 		return
