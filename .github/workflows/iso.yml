@@ -76,7 +76,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Install ISO tooling
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xorriso
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xorriso p7zip-full libarchive-tools
 
       - name: Build rackauto
         run: |
@@ -102,7 +102,14 @@ jobs:
           EOF
 
       - name: Cache Ubuntu RAMOS
-        run: ./bin/rackauto bootstrap -config configs/rackauto.yaml
+        run: |
+          set +e
+          ./bin/rackauto bootstrap -config configs/rackauto.yaml 2>&1 | tee /tmp/bootstrap.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -25 /tmp/bootstrap.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
 
       - name: Build ISO
         env:
@@ -118,11 +125,17 @@ jobs:
           LABEL: ${{ inputs.label || 'RACKAUTO' }}
         run: |
           mkdir -p out
+          set +e
           ./bin/rackauto iso -config configs/rackauto.yaml \
             -server "${SERVER}" -token "${TOKEN}" -arch "${ARCH}" \
             -iface "${IFACE}" -iface-mac "${IFACE_MAC}" -vlan "${VLAN:-0}" \
             -ip "${IP}" -gw "${GW}" -dns "${DNS}" -label "${LABEL}" \
-            -out "out/rackauto-ramos-${ARCH}.iso"
+            -out "out/rackauto-ramos-${ARCH}.iso" 2>&1 | tee /tmp/iso.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -25 /tmp/iso.log | sed 's/^/::error::/'
+          fi
+          exit "$status"
 
       - name: Prepare artifact
         run: |
