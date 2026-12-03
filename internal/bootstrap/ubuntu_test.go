@@ -58,6 +58,20 @@ cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 *ubuntu-26.04.1
 	}
 }
 
+func TestParseLiveServerISOStaysInSeries(t *testing.T) {
+	sums := `
+dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9 *ubuntu-26.04.1-live-server-amd64.iso
+cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 *ubuntu-26.10-live-server-amd64.iso
+`
+	name, _, err := parseLiveServerISO(sums, "26.04", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "ubuntu-26.04.1-live-server-amd64.iso" {
+		t.Fatalf("picked another series: %s", name)
+	}
+}
+
 func TestAdjustISOBase(t *testing.T) {
 	base := "https://mirror.twds.com.tw/ubuntu-releases/26.04"
 	got := adjustISOBase(base, "ubuntu-26.04.1-live-server-amd64.iso")
@@ -145,4 +159,3 @@ func TestWriteLayerFSPathPicksLongest(t *testing.T) {
 		t.Fatalf("got %q", b)
 	}
 }
-

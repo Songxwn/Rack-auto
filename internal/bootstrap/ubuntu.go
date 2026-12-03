@@ -493,10 +493,22 @@ func parseLiveServerISO(sums, rel, debArch string) (name, sum string, err error)
 		}
 		gotSum := strings.ToLower(sumPart)
 		if base == prefer {
-			return base, gotSum, nil
+			// A series-only request ("26.04") must still pick the newest point
+			// release ("26.04.1"), so only short-circuit for an exact version.
+			if !isUbuntuSeriesOnly(rel) {
+				return base, gotSum, nil
+			}
+			ver := isoReleaseFromName(base)
+			if ver != "" && (bestVer == "" || compareUbuntuRelease(ver, bestVer) > 0) {
+				bestName, bestSum, bestVer = base, gotSum, ver
+			}
+			continue
 		}
 		ver := isoReleaseFromName(base)
 		if ver == "" {
+			continue
+		}
+		if isUbuntuSeriesOnly(rel) && ver != rel && !strings.HasPrefix(ver, rel+".") {
 			continue
 		}
 		if bestVer == "" || compareUbuntuRelease(ver, bestVer) > 0 {
