@@ -59,7 +59,7 @@ func TestNewLDAPValidation(t *testing.T) {
 	bad := base
 	bad.UserFilter = "(sAMAccountName=*)"
 	if _, err := newLDAP(bad); err == nil {
-		t.Fatal("filter without %s must be rejected")
+		t.Fatal("filter without a placeholder must be rejected")
 	}
 
 	bad = base
@@ -80,7 +80,7 @@ func TestNewLDAPValidation(t *testing.T) {
 	}
 	direct.UserDN = "%s"
 	if _, err := newLDAP(direct); err == nil {
-		t.Fatal("user_dn without %s must be rejected")
+		t.Fatal("user_dn without a placeholder must be rejected")
 	}
 }
 
