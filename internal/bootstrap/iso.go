@@ -1,7 +1,9 @@
 package bootstrap
 
 import (
+	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,14 +110,18 @@ func BuildISO(cfg config.Config, o ISOOptions) (string, error) {
 		return "", err
 	}
 	o.LayerFS = longestSquashfs(filepath.Join(stage, "casper"))
-	required := []string{"boot/grub/efi.img"}
 	if archDir == "x86_64" {
-		required = append([]string{"boot/isolinux/isolinux.bin"}, required...)
-	}
-	for _, need := range required {
-		if _, err := os.Stat(filepath.Join(stage, filepath.FromSlash(need))); err != nil {
-			return "", fmt.Errorf("live-server ISO is missing %s (cannot build a bootable ISO)", need)
+		hasISOLINUX := fileExists(filepath.Join(stage, "boot", "isolinux", "isolinux.bin"))
+		hasGRUBBIOS := fileExists(filepath.Join(stage, "boot", "grub", "i386-pc", "eltorito.img"))
+		if !hasISOLINUX && !hasGRUBBIOS {
+			return "", fmt.Errorf("live-server ISO has no BIOS boot image (boot/isolinux/isolinux.bin or boot/grub/i386-pc/eltorito.img)")
 		}
+	}
+	// Ubuntu 26.04 keeps its UEFI image only in the El Torito catalog, not in
+	// the ISO9660 tree, so pull it out by catalog extent.
+	efiImg := filepath.Join(stage, "boot", "grub", "efi.img")
+	if err := extractEFIBootImage(liveISO, efiImg); err != nil {
+		return "", fmt.Errorf("extract UEFI boot image: %w", err)
 	}
 	fmt.Println("   install RAMOS kernel/initrd (with network-aware agent bootstrap)")
 	if err := copyFile(vmlinuz, filepath.Join(stage, "casper", "vmlinuz")); err != nil {
@@ -133,7 +139,7 @@ func BuildISO(cfg config.Config, o ISOOptions) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(o.Out), 0o755); err != nil {
 		return "", err
 	}
-	return xorrisoPack(stage, o.Out, o.VolumeLabel, archDir)
+	return xorrisoPack(stage, o.Out, o.VolumeLabel, archDir, liveISO)
 }
 
 func isoArchDir(arch string) (string, error) {
@@ -284,26 +290,135 @@ func findStageFile(stage, base string) string {
 	return found
 }
 
-func xorrisoPack(stage, out, label, archDir string) (string, error) {
-	tmp := out + ".tmp"
-	_ = os.Remove(tmp)
-	args := []string{"-as", "mkisofs", "-quiet", "-r", "-J", "-joliet-long", "-V", label}
-	if archDir == "x86_64" {
-		args = append(args,
-			"-b", "boot/isolinux/isolinux.bin",
-			"-c", "boot/isolinux/boot.cat",
-			"-no-emul-boot", "-boot-load-size", "4", "-boot-info-table",
-		)
-		if mbr := findStageFile(stage, "isohdpfx.bin"); mbr != "" {
-			args = append(args, "-isohybrid-mbr", mbr)
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Size() > 0
+}
+
+// extractMBR copies the isohybrid MBR code area from the source ISO. It is
+// not part of the ISO filesystem, and xorriso only needs the code area.
+func extractMBR(isoPath, dest string) error {
+	in, err := os.Open(isoPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	buf := make([]byte, 432)
+	if _, err := io.ReadFull(in, buf); err != nil {
+		return err
+	}
+	return os.WriteFile(dest, buf, 0o644)
+}
+
+// extractEFIBootImage copies the EFI El Torito boot image. Ubuntu 26.04
+// stores it only in the boot catalog (an appended ESP), so ISO9660 extraction
+// cannot find it.
+func extractEFIBootImage(isoPath, dest string) error {
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var catalog uint32
+	for i := 16; i < 64; i++ {
+		sec := make([]byte, isoSector)
+		if _, err := f.ReadAt(sec, int64(i)*isoSector); err != nil {
+			break
+		}
+		if string(sec[1:6]) != "CD001" {
+			continue
+		}
+		if sec[0] == 255 {
+			break
+		}
+		if sec[0] == 0 {
+			catalog = binary.LittleEndian.Uint32(sec[71:75])
+			break
 		}
 	}
-	args = append(args,
-		"-eltorito-alt-boot", "-e", "boot/grub/efi.img", "-no-emul-boot",
-	)
-	if mbr := findStageFile(stage, "isohdpfx.bin"); mbr != "" {
-		args = append(args, "-isohybrid-gpt-basdat")
+	if catalog == 0 {
+		return fmt.Errorf("El Torito boot catalog not found")
 	}
+	buf := make([]byte, 4*isoSector)
+	if _, err := f.ReadAt(buf, int64(catalog)*isoSector); err != nil {
+		return err
+	}
+	copyEntry := func(e []byte) error {
+		if e[0] != 0x88 {
+			return fmt.Errorf("invalid EFI boot entry")
+		}
+		sectors := int64(binary.LittleEndian.Uint16(e[6:8]))
+		lba := int64(binary.LittleEndian.Uint32(e[8:12]))
+		if sectors == 0 || lba == 0 {
+			return fmt.Errorf("empty EFI boot entry")
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		out, err := os.Create(dest)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		r := io.NewSectionReader(f, lba*isoSector, sectors*512)
+		_, err = io.Copy(out, r)
+		return err
+	}
+	if buf[0] == 0x01 && buf[1] == 0xEF {
+		// EFI as the default (platform) entry.
+		if err := copyEntry(buf[32:64]); err == nil {
+			return nil
+		}
+	}
+	off := 32
+	for off+64 <= len(buf) {
+		e := buf[off : off+32]
+		switch e[0] {
+		case 0x90, 0x91:
+			platform := e[1]
+			ent := buf[off+32 : off+64]
+			if platform == 0xEF && ent[0] == 0x88 {
+				return copyEntry(ent)
+			}
+			off += 64
+		case 0x88:
+			off += 32
+		default:
+			return fmt.Errorf("unsupported boot catalog entry 0x%02x", e[0])
+		}
+	}
+	return fmt.Errorf("no EFI boot entry in the El Torito catalog")
+}
+
+func xorrisoPack(stage, out, label, archDir, liveISO string) (string, error) {
+	tmp := out + ".tmp"
+	_ = os.Remove(tmp)
+	defer os.Remove(out + ".mbr")
+	args := []string{"-as", "mkisofs", "-quiet", "-r", "-J", "-joliet-long", "-V", label}
+	if archDir == "x86_64" {
+		bios := "boot/grub/i386-pc/eltorito.img"
+		if fileExists(filepath.Join(stage, "boot", "isolinux", "isolinux.bin")) {
+			bios = "boot/isolinux/isolinux.bin"
+		}
+		args = append(args,
+			"-b", bios,
+			"-no-emul-boot", "-boot-load-size", "4", "-boot-info-table",
+		)
+		mbr := findStageFile(stage, "isohdpfx.bin")
+		if mbr == "" {
+			mbr = out + ".mbr"
+			if err := extractMBR(liveISO, mbr); err != nil {
+				return "", fmt.Errorf("extract isohybrid MBR: %w", err)
+			}
+		}
+		args = append(args, "-isohybrid-mbr", mbr)
+	}
+	if archDir == "x86_64" {
+		args = append(args, "-eltorito-alt-boot")
+	}
+	args = append(args, "-e", "boot/grub/efi.img", "-no-emul-boot")
+	efiImg := filepath.Join(stage, "boot", "grub", "efi.img")
+	args = append(args, "-append_partition", "2", "0xef", efiImg)
 	args = append(args, "-o", tmp, stage)
 
 	fmt.Println("   xorriso: building", out)
