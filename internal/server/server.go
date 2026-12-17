@@ -1183,6 +1183,10 @@ func (s *Server) createInstall(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		if err := esxi.ValidateNIC(spec.ESXiNIC); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 		for i := range spec.Network.NICs {
 			n := &spec.Network.NICs[i]
 			if n.Type() == model.NICBond {

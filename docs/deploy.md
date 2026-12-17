@@ -1122,7 +1122,7 @@ Rack-auto 采用同类的 **kickstart 自动化**，但不预构建镜像、不�
 1. 第 1 步：主机名（会经过 DNS 清洗后写入 `network --hostname`）、固件（**UEFI 推荐**）。
 2. 第 2 步：**root 密码**（至少 8 位，满足 ESXi 密码策略）。ESXi 没有 SSH 公钥注入。
 3. 第 3 步：
-   - 物理网卡：DHCP 或静态 IP/网关/DNS；安装时写入 kickstart；
+   - 物理网卡：DHCP 或静态 IP/网关/DNS；安装时写入 kickstart。另外填 `ESXi 网卡设备`（默认 `vmnic0`；按 ESXi 实际枚举改成 `vmnic1` 等）。kickstart 按 `vmnicN` 定位设备，不使用 MAC；
    - `ESXi 目标磁盘 ID`：留空使用 `install --firstdisk`；多盘机器建议填 `naa.600...` 或 `t10...`（用 `esxcli storage core device list` 可查）。下拉框里的 `/dev/sdX` 只作参考，不作为 kickstart 磁盘参数；
    - `ESXi 许可证密钥`：可留空（评估模式），或填 `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`；
    - 不支持 Bond；VLAN 可通过 API 下发（见 18.5），向导里请直接给物理网卡配静态地址。
@@ -1152,7 +1152,7 @@ PXE → iPXE → /ipxe/script（ESXi 任务）
 ### 18.5 kickstart 细节与 API
 
 - `ks.cfg` 由 `internal/esxi` 生成，root 密码用 `rootpw --iscrypted` 写 SHA-512 哈希，任务参数里的明文密码不会出现在 kickstart 里。
-- 网络：`network --bootproto=dhcp|static --device=<MAC> --hostname=<host>`；静态时带 `--ip --netmask --gateway --nameserver`；VLAN 带 `--vlanid`。只取配置里的第一块物理网卡；若同一网卡下有 VLAN 条目，VLAN ID 会并入该物理网卡。
+- 网络：`network --bootproto=dhcp|static --device=<vmnicN> --hostname=<host>`；静态时带 `--ip --netmask --gateway --nameserver`；VLAN 带 `--vlanid`。设备默认 `vmnic0`，可在向导里改；只取配置里的第一块物理网卡，若同一网卡下有 VLAN 条目，VLAN ID 会并入该物理网卡。
 - 安装命令：`install --firstdisk|--disk=<id> --overwritevmfs --ignoreprereqwarnings --ignoreprereqerrors --forceunsupportedinstall`。
 - 许可证：`serialnum --esx=<key>`。
 - 安装完成回调：`GET /api/v1/esxi/done?job=<job>&token=<token>`，token 是创建任务时生成的随机值，只出现在 kickstart 和任务参数里（Web 接口会对 `esxi_token` 脱敏）。回调是幂等的。

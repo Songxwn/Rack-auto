@@ -865,7 +865,7 @@ function blankInstallDraft() {
     password: "", timezone: "Asia/Shanghai", firmware: "uefi", disk: "", reboot: true,
     ssh_keys: [""], partitions: defaultParts("uefi", "ubuntu", "24.04"), nics: [blankNic()],
     account_tpl: "", key_tpl: "", wim_index: 0, product_key: "",
-    esxi_disk: "", esxi_key: "",
+    esxi_disk: "", esxi_key: "", esxi_nic: "",
     key_mode: "none", kms_key_id: "", kms_host: "", remove_defender: false,
   };
 }
@@ -1247,6 +1247,7 @@ function collectInstallForm() {
   if (g("in-pkey")) installDraft.product_key = g("in-pkey").value.trim();
   if (g("in-esxi-disk")) installDraft.esxi_disk = g("in-esxi-disk").value.trim();
   if (g("in-esxi-key")) installDraft.esxi_key = g("in-esxi-key").value.trim();
+  if (g("in-esxi-nic")) installDraft.esxi_nic = g("in-esxi-nic").value.trim();
   if (g("in-kms-host")) installDraft.kms_host = g("in-kms-host").value.trim();
   if (g("in-rm-defender")) installDraft.remove_defender = g("in-rm-defender").checked;
   if (g("in-keys-box")) {
@@ -1448,6 +1449,7 @@ function buildInstallBody() {
     remove_defender: win ? !!d.remove_defender : undefined,
     enable_rdp: win ? true : undefined,
     esxi_disk: esxiImg ? (d.esxi_disk || "") : undefined,
+    esxi_nic: esxiImg ? (d.esxi_nic || "") : undefined,
   };
 }
 
@@ -1620,6 +1622,9 @@ function renderInstall() {
       <div class="row">
         <div style="flex:1"><label>${t("in.esxiKey")}</label>
           <input id="in-esxi-key" value="${escapeHtml(d.esxi_key || "")}" placeholder="${t("in.esxiKeyPh")}">
+        </div>
+        <div><label>${t("in.esxiNic")}</label>
+          <input id="in-esxi-nic" value="${escapeHtml(d.esxi_nic || "")}" placeholder="vmnic0">
         </div>
       </div>
       <div class="editor-head" style="margin-top:18px">

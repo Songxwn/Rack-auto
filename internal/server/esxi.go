@@ -249,7 +249,7 @@ func (s *Server) esxiKickstart(j model.Job, img model.Image, base string) (strin
 	return esxi.Kickstart(esxi.KickstartOptions{
 		RootPasswordHash: hash,
 		Hostname:         host,
-		MAC:              net.mac,
+		NIC:              strings.TrimSpace(spec.ESXiNIC),
 		Address:          net.address,
 		Gateway:          net.gateway,
 		DNS:              net.dns,
@@ -262,7 +262,6 @@ func (s *Server) esxiKickstart(j model.Job, img model.Image, base string) (strin
 }
 
 type esxiNet struct {
-	mac     string
 	address string
 	gateway string
 	dns     []string
@@ -295,7 +294,6 @@ func esxiNetwork(spec model.InstallSpec) esxiNet {
 		src = vlan
 	}
 	if src != nil {
-		out.mac = strings.ToLower(strings.TrimSpace(src.MAC))
 		if strings.EqualFold(src.Method, "static") && strings.TrimSpace(src.Address) != "" {
 			out.address = strings.TrimSpace(src.Address)
 			out.gateway = strings.TrimSpace(src.Gateway)

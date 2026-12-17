@@ -48,7 +48,7 @@ func TestKickstartDHCP(t *testing.T) {
 	ks := Kickstart(KickstartOptions{
 		RootPasswordHash: "$6$salt$hash",
 		Hostname:         "esxi-01.example.com",
-		MAC:              "aa:bb:cc:dd:ee:ff",
+		NIC:              "vmnic1",
 		DoneURL:          "http://10.0.0.1:8080/api/v1/esxi/done?job=job1&token=abc",
 		EnableSSH:        true,
 	})
@@ -56,7 +56,7 @@ func TestKickstartDHCP(t *testing.T) {
 		"vmaccepteula",
 		"rootpw --iscrypted $6$salt$hash",
 		"install --firstdisk --overwritevmfs",
-		"network --bootproto=dhcp --device=aa:bb:cc:dd:ee:ff --hostname=esxi-01.example.com",
+		"network --bootproto=dhcp --device=vmnic1 --hostname=esxi-01.example.com",
 		"reboot",
 		"%post --interpreter=busybox",
 		"http://10.0.0.1:8080/api/v1/esxi/done?job=job1&token=abc",
@@ -130,6 +130,12 @@ func TestValidateDiskAndLicense(t *testing.T) {
 	}
 	if err := ValidateLicenseKey("bad key"); err == nil {
 		t.Fatal("space in license key must be rejected")
+	}
+	if err := ValidateNIC("vmnic12"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateNIC("vmnic0\nreboot"); err == nil {
+		t.Fatal("newline in NIC must be rejected")
 	}
 }
 

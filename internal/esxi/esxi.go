@@ -13,8 +13,8 @@ import (
 type KickstartOptions struct {
 	RootPasswordHash string
 	Hostname         string
-	// MAC of the NIC the installer should configure. Empty falls back to vmnic0.
-	MAC string
+	// NIC is the ESXi device name (vmnic0, vmnic1...). Empty falls back to vmnic0.
+	NIC string
 	// Address is the static CIDR (10.0.0.5/24). Empty means DHCP.
 	Address string
 	Gateway string
@@ -33,7 +33,17 @@ var (
 	hostnameRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 	diskIDRe   = regexp.MustCompile(`^[A-Za-z0-9_.:/-]+$`)
 	licenseRe  = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	nicRe      = regexp.MustCompile(`^vmnic[0-9]{1,3}$`)
 )
+
+// ValidateNIC accepts ESXi device names such as vmnic0.
+func ValidateNIC(s string) error {
+	s = strings.TrimSpace(s)
+	if s == "" || nicRe.MatchString(s) {
+		return nil
+	}
+	return fmt.Errorf("invalid ESXi NIC device %q (use vmnic0, vmnic1, ...)", s)
+}
 
 // ValidateRootPassword checks the ESXi root password before hashing it.
 func ValidateRootPassword(pw string) error {
@@ -219,7 +229,7 @@ func Kickstart(o KickstartOptions) string {
 	} else {
 		b.WriteString("--bootproto=dhcp ")
 	}
-	device := strings.TrimSpace(o.MAC)
+	device := strings.TrimSpace(o.NIC)
 	if device == "" {
 		device = "vmnic0"
 	}

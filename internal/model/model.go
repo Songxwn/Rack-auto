@@ -391,6 +391,8 @@ type InstallSpec struct {
 	EnableRDP      bool        `json:"enable_rdp"`
 	// ESXiDisk is an optional kickstart disk id (naa.* / t10.*); empty = --firstdisk.
 	ESXiDisk  string `json:"esxi_disk,omitempty"`
+	// ESXiNIC is the ESXi device name (vmnic0...); empty = vmnic0.
+	ESXiNIC   string `json:"esxi_nic,omitempty"`
 	ESXiToken string `json:"esxi_token,omitempty"`
 }
 
