@@ -167,7 +167,7 @@ sudo apt-get install -y xorriso
 ## 长期运行
 
 - systemd 单元示例：[deploy/rackauto.service](deploy/rackauto.service)（无源码时按 [第 5 节](docs/deploy.md#5-单独下载源码配置文件) 下载）
-- Docker（host 网络）需要 clone 源码：先 `cp configs/rackauto.example.yaml configs/rackauto.yaml` 并改好 `public_url`，再 `cd deploy && docker compose up -d --build`，然后在容器里跑一次 `bootstrap`。细节在 [Docker 部署](docs/deploy.md#14-docker-部署)。
+- Docker（host 网络）：预构建镜像 `ghcr.io/songxwn/rack-auto:latest`（linux/amd64、linux/arm64，`v*` 标签由 CI 构建推送）；也可以 clone 源码后 `cd deploy && docker compose up -d --build`。先 `cp configs/rackauto.example.yaml configs/rackauto.yaml` 并改好 `public_url`，再在容器里跑一次 `bootstrap`。细节在 [Docker 部署](docs/deploy.md#14-docker-部署)。
 
 ## API 摘要
 

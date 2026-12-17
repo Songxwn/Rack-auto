@@ -835,9 +835,10 @@ Compose 不是「覆盖宿主机两个文件」，而是更新镜像后重建容
 ```bash
 cd /path/to/Rack-auto
 git fetch --tags
-git checkout v0.4.10   # 或 git pull 跟 main
+git checkout v0.9.0   # 或 git pull 跟 main
 cd deploy
-docker compose up -d --build
+docker compose pull
+docker compose up -d   # 本地改过 Dockerfile 时改用 up -d --build
 curl -sS http://127.0.0.1:8080/api/v1/health
 ```
 
@@ -847,19 +848,39 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 
 ## 14. Docker 部署
 
-Compose 使用 `network_mode: host`，这样 DHCP/TFTP 才能绑网卡。构建镜像需要仓库源码（Dockerfile 的 context 是仓库根），请 `git clone`。只跑 Release 二进制时不要走 Compose，用第 4 节 A + [第 5 节](#5-单独下载源码配置文件) 即可。
+Compose 使用 `network_mode: host`，这样 DHCP/TFTP 才能绑网卡。
 
-已有源码时：
+**直接用预构建镜像（推荐）**：每次推 `v*` 标签，`.github/workflows/image.yml` 会构建 **linux/amd64 + linux/arm64** 镜像并推送到 GitHub Container Registry：
+
+```bash
+docker pull ghcr.io/songxwn/rack-auto:latest
+# 或指定版本
+docker pull ghcr.io/songxwn/rack-auto:0.9.0
+```
+
+在仓库的 `deploy/` 目录下准备配置并启动（Compose 里的 `image` 已指向 `ghcr.io/songxwn/rack-auto:latest`，不需要本地编译）：
 
 ```bash
 cp configs/rackauto.example.yaml configs/rackauto.yaml
-# 编辑 public_url、data_dir 可保持默认，容器内会用 -data-dir /var/lib/rackauto
+# 编辑 public_url；容器内会用 -data-dir /var/lib/rackauto
+cd deploy
+docker compose pull
+docker compose up -d
+docker compose exec rackauto rackauto bootstrap -config /etc/rackauto.yaml -data-dir /var/lib/rackauto
+```
+
+镜像里已带 Linux `rackauto-agent`（x86_64/aarch64）、`winpe-curl.exe`、`ipmitool` 和 `wimlib`。
+
+**从源码构建**（改代码时）：Compose 里同时保留了 `build`，把 `image` 换成本地名字或直接 `--build` 即可。Dockerfile 的 context 是仓库根，所以需要 `git clone`：
+
+```bash
+cp configs/rackauto.example.yaml configs/rackauto.yaml
 cd deploy
 docker compose up -d --build
 docker compose exec rackauto rackauto bootstrap -config /etc/rackauto.yaml -data-dir /var/lib/rackauto
 ```
 
-之后浏览器访问宿主机 `:8080`。内置 DHCP 仍要在 Web 里选**宿主机**网卡名（host 网络下看到的就是宿主机网卡）。
+之后浏览器访问宿主机 `:8080`。内置 DHCP 仍要在 Web 里选**宿主机**网卡名（host 网络下看到的就是宿主机网卡）。只跑 Release 二进制时用第 4 节 A + [第 5 节](#5-单独下载源码配置文件) 即可。
 
 ---
 
