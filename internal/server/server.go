@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/Songxwn/Rack-auto/internal/authn"
 	"github.com/Songxwn/Rack-auto/internal/bmc"
 	"github.com/Songxwn/Rack-auto/internal/config"
+	"github.com/Songxwn/Rack-auto/internal/esxi"
 	"github.com/Songxwn/Rack-auto/internal/imageinspect"
 	"github.com/Songxwn/Rack-auto/internal/model"
 	"github.com/Songxwn/Rack-auto/internal/netboot"
@@ -144,6 +146,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/agent/jobs/{id}/complete", s.auth(s.agentComplete))
 	mux.HandleFunc("GET /api/v1/agent/speedtest", s.auth(s.speedDownload))
 	mux.HandleFunc("POST /api/v1/agent/speedtest", s.auth(s.speedUpload))
+
+	// ESXi installer callback (token in query, called from kickstart %post).
+	mux.HandleFunc("GET /api/v1/esxi/done", s.esxiDone)
+	// ESXi network loader: boot.cfg, ks.cfg and extracted installer files.
+	mux.HandleFunc("GET /esxi/{job}/{rest...}", s.esxiFile)
 
 	mux.HandleFunc("GET /ipxe/boot.ipxe", s.ipxeMenu)
 	mux.HandleFunc("GET /ipxe/script", s.ipxeScript)
@@ -678,6 +685,8 @@ func (s *Server) createImage(w http.ResponseWriter, r *http.Request) {
 	if img.Kind == "" {
 		if osprofile.IsWindows(img.OSFamily) {
 			img.Kind = model.ImageWindowsISO
+		} else if osprofile.IsESXi(img.OSFamily) {
+			img.Kind = model.ImageESXiISO
 		} else {
 			img.Kind = model.ImageCloudDisk
 		}
@@ -788,6 +797,8 @@ func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request) {
 	if img.Kind == "" {
 		if osprofile.IsWindows(img.OSFamily) {
 			img.Kind = model.ImageWindowsISO
+		} else if osprofile.IsESXi(img.OSFamily) {
+			img.Kind = model.ImageESXiISO
 		} else {
 			img.Kind = model.ImageCloudDisk
 		}
@@ -833,6 +844,11 @@ func (s *Server) fillImageInspect(img *model.Image) {
 			img.SizeB = st.Size()
 		}
 	}
+	if img.IsESXi() {
+		s.coerceESXiImage(img)
+		s.materializeESXi(img, path)
+		return
+	}
 	img.Inspect = imageinspect.File(path)
 	s.coerceWindowsImage(img)
 	if img.Inspect != nil && img.Inspect.Windows {
@@ -868,6 +884,7 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) {
 		_ = os.Remove(filepath.Join(s.Cfg.ImagesDir(), img.Filename))
 	}
 	s.removeWindowsPayload(id)
+	s.removeESXiPayload(id)
 	if err := s.Store.DeleteImage(id); err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -1126,6 +1143,89 @@ func (s *Server) createInstall(w http.ResponseWriter, r *http.Request) {
 		_ = s.Store.SetMachineStatus(m.ID, model.MachineInstalling)
 		_ = s.Store.SetBootMode(m.ID, model.BootRAM)
 		s.Store.AddEvent("info", "创建 Windows 装机任务 "+job.ID+" → "+m.Name, m.ID)
+		writeJSON(w, 201, store.RedactJob(job))
+		return
+	}
+	if img.IsESXi() {
+		if img.Inspect == nil || !img.Inspect.ESXi || img.Inspect.Status == "error" {
+			msg := "ESXi installer ISO is not ready; upload the ISO to the control plane and inspect it"
+			if img.Inspect != nil && img.Inspect.Message != "" {
+				msg = img.Inspect.Message
+			}
+			http.Error(w, msg, 400)
+			return
+		}
+		if err := img.Inspect.Compatible(img.Kind, fw); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if strings.EqualFold(fw, model.FirmwareBIOS) && !img.Inspect.BootBIOS {
+			http.Error(w, "ESXi image has no mboot.c32 for BIOS boot; use UEFI firmware", 400)
+			return
+		}
+		if !strings.EqualFold(fw, model.FirmwareBIOS) && !img.Inspect.BootUEFI {
+			http.Error(w, "ESXi image has no efi/boot/bootx64.efi for UEFI boot", 400)
+			return
+		}
+		if err := esxi.ValidateRootPassword(spec.Password); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if strings.TrimSpace(spec.Hostname) == "" {
+			spec.Hostname = m.Name
+		}
+		spec.Hostname = esxi.SanitizeHostname(spec.Hostname)
+		if err := esxi.ValidateDiskID(spec.ESXiDisk); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if err := esxi.ValidateLicenseKey(spec.ProductKey); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		if err := esxi.ValidateNIC(spec.ESXiNIC); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		for i := range spec.Network.NICs {
+			n := &spec.Network.NICs[i]
+			if n.Type() == model.NICBond {
+				http.Error(w, "ESXi kickstart does not support bonded NICs; use a single physical NIC", 400)
+				return
+			}
+			if n.MAC == "" && m.MAC != "" {
+				n.MAC = m.MAC
+			}
+			if n.Method == "" {
+				n.Method = "dhcp"
+			}
+			if n.Method == "static" {
+				if _, _, err := net.ParseCIDR(strings.TrimSpace(n.Address)); err != nil {
+					http.Error(w, "ESXi static address must be CIDR, e.g. 10.0.0.25/24", 400)
+					return
+				}
+			}
+		}
+		spec.Partitions = nil
+		spec.SSHKeys = nil
+		spec.Username = "root"
+		spec.EnableRDP = false
+		spec.ESXiToken = randomTokenHex(24)
+		job := model.Job{
+			Type:      model.JobInstall,
+			MachineID: m.ID,
+			ImageID:   spec.ImageID,
+			Status:    model.JobPending,
+			Params:    spec.InstallSpec,
+			Message:   "等待 PXE 进入 VMware ESXi 安装程序",
+		}
+		if err := s.Store.InsertJob(&job); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		_ = s.Store.SetMachineStatus(m.ID, model.MachineInstalling)
+		_ = s.Store.SetBootMode(m.ID, model.BootRAM)
+		s.Store.AddEvent("info", "创建 VMware ESXi 装机任务 "+job.ID+" → "+m.Name, m.ID)
 		writeJSON(w, 201, store.RedactJob(job))
 		return
 	}

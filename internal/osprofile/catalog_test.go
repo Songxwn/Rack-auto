@@ -20,6 +20,8 @@ func TestLookupBackends(t *testing.T) {
 		{"centos", "10", NM, "xfs", "root"},
 		{"windows", "2022", Windows, "ntfs", "Administrator"},
 		{"windows server", "2019", Windows, "ntfs", "Administrator"},
+		{"esxi", "8.0", "esxi", "vmfs", "root"},
+		{"vmware esxi", "7.0", "esxi", "vmfs", "root"},
 		{"", "", Netplan, "ext4", "root"},
 	}
 	for _, c := range cases {
@@ -48,5 +50,11 @@ func TestLabel(t *testing.T) {
 	}
 	if !IsWindows("Windows Server") {
 		t.Fatal("IsWindows")
+	}
+	if got := Label("vmware esxi", "8.0"); got != "VMware ESXi 8.0" {
+		t.Fatalf("esxi label: %s", got)
+	}
+	if !IsESXi("VMware ESXi") || IsWindows("VMware ESXi") {
+		t.Fatal("IsESXi")
 	}
 }

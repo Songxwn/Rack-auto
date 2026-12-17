@@ -58,6 +58,12 @@ func Catalog() []Distro {
 			{ID: "2022", Label: "2022", DefaultUser: "Administrator", RootFS: "ntfs", NetBackend: Windows},
 			{ID: "2025", Label: "2025", DefaultUser: "Administrator", RootFS: "ntfs", NetBackend: Windows},
 		}},
+		{Family: "esxi", Label: "VMware ESXi", Versions: []Version{
+			{ID: "6.7", Label: "6.7", DefaultUser: "root", RootFS: "vmfs", NetBackend: "esxi"},
+			{ID: "7.0", Label: "7.0", DefaultUser: "root", RootFS: "vmfs", NetBackend: "esxi"},
+			{ID: "8.0", Label: "8.0", DefaultUser: "root", RootFS: "vmfs", NetBackend: "esxi"},
+			{ID: "9.0", Label: "9.0", DefaultUser: "root", RootFS: "vmfs", NetBackend: "esxi"},
+		}},
 		{Family: "custom", Label: "自定义", Versions: []Version{
 			{ID: "generic", Label: "generic", DefaultUser: "root", RootFS: "ext4", NetBackend: Netplan},
 		}},
@@ -75,6 +81,8 @@ func CanonicalFamily(s string) string {
 		return "centos"
 	case "windows server", "windowsserver", "win-server", "winserver":
 		return "windows"
+	case "vmware", "vmware esxi", "vmware-esxi", "vmwareesxi", "esxi":
+		return "esxi"
 	case "":
 		return "ubuntu"
 	default:
@@ -84,6 +92,11 @@ func CanonicalFamily(s string) string {
 
 func IsWindows(family string) bool {
 	return CanonicalFamily(family) == "windows"
+}
+
+// IsESXi reports whether family selects VMware ESXi.
+func IsESXi(family string) bool {
+	return CanonicalFamily(family) == "esxi"
 }
 
 func Lookup(family, version string) Version {

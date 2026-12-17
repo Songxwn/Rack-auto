@@ -2,14 +2,14 @@
 
 把机房里的裸金属，从「按开机键」变成「在网页里点一下」。
 
-服务器 PXE 网络启动 → 内存里跑一套 RAMOS（Ubuntu live-server + Agent）装 Linux，或进入 Windows PE 装 Windows Server 2019–2025 → 控制面下发镜像、账号、分区和网卡 → 需要时再用 IPMI / Redfish 开关机。传统 BIOS 和 UEFI 都支持。
+服务器 PXE 网络启动 → 内存里跑一套 RAMOS（Ubuntu live-server + Agent）装 Linux，进入 Windows PE 装 Windows Server 2019–2025，或引导 VMware ESXi 安装程序用 kickstart 自动安装 → 控制面下发镜像、账号、分区和网卡 → 需要时再用 IPMI / Redfish 开关机。传统 BIOS 和 UEFI 都支持。
 
 [![ci](https://github.com/Songxwn/Rack-auto/actions/workflows/ci.yml/badge.svg)](https://github.com/Songxwn/Rack-auto/actions/workflows/ci.yml)
 [最新版本](https://github.com/Songxwn/Rack-auto/releases/latest)
 
 ![Rack-auto 控制台总览](docs/images/console-overview.png)
 
-控制台是深色机房 HUD：左侧 01–08 导航，总览上能看到节点、在线 Agent、镜像、进行中的任务，以及 DHCP 与上报事件。账号和 SSH 公钥可存成模板，装机时一键引用。
+控制台是深色机房 HUD：左侧 01–09 导航，总览上能看到节点、在线 Agent、镜像、进行中的任务，以及 DHCP 与上报事件。账号和 SSH 公钥可存成模板，装机时一键引用；「外部认证」页可配置 AD/LDAP 与 OIDC SSO。
 
 **详细逐步教程（网络怎么接、DHCP、第一次装机、排错）请看 [docs/deploy.md](docs/deploy.md)。** 下面是最短路径，方便你先把控制台跑起来。
 
@@ -138,6 +138,14 @@ sudo apt-get install -y xorriso
 
 启动菜单有「打包配置」和「DHCP 自动网卡」两项，也可以在 GRUB 里临时改内核参数（`rackauto_iface` / `rackauto_vlan` / `rackauto_ip` 等）。详见 [ISO 启动 RAMOS](docs/deploy.md#106-没有-pxeiso-启动-ramos)。
 
+### 7. VMware ESXi
+
+在「镜像」页系统选 **VMware ESXi**、类型选 **VMware ESXi ISO**，上传官方 ESXi ISO（必须在控制面本地，检测会解出 `boot.cfg` 和安装模块）。到「装机」选该镜像，填 root 密码（≥8 位）、网络和可选的目标盘 ID / 许可证即可；PXE 会引导 ESXi 安装程序并下发 kickstart，装完由 `%post` 回调控制面完成任务。
+
+- 推荐 **UEFI**。BIOS 走 `mboot.c32`，需要启用 `IMAGE_COMBOOT` 的 iPXE（内置官方 iPXE 未启用）。
+- 只支持 x86_64 和单块物理网卡（不支持 Bond）。
+- 详见 [VMware ESXi 安装](docs/deploy.md#18-vmware-esxi-安装)。
+
 ## 常用配置
 
 完整示例见 `configs/rackauto.example.yaml`。Web「网络引导」里改的 DHCP 会存进数据库，优先于 YAML。
@@ -195,6 +203,10 @@ sudo apt-get install -y xorriso
 | GET | `/winpe/wimboot` | Windows PE 加载器（无需登录） |
 | GET | `/winpe/curl.exe` | 注入 WinPE 的 curl（无需登录） |
 | GET | `/ipxe/windows/{mac}/...` | WinPE 脚本 / unattend（无需登录） |
+| GET | `/esxi/{job}/boot.cfg` | ESXi 动态引导配置（含 kickstart 地址） |
+| GET | `/esxi/{job}/ks.cfg` | ESXi kickstart 应答文件 |
+| GET | `/esxi/{job}/files/...` | ESXi 安装模块（按任务 ID 提供） |
+| GET | `/api/v1/esxi/done?job=&token=` | ESXi 安装完成回调（%post 调用） |
 
 ## 开发
 

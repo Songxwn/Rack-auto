@@ -711,6 +711,7 @@ function wireOsSelects(prefix) {
     if (d.versions && d.versions.length) ver.value = d.versions[d.versions.length - 1].id;
     const kind = $("#" + p + "-kind");
     if (kind && os.value === "windows") kind.value = "windows-iso";
+    if (kind && os.value === "esxi") kind.value = "esxi-iso";
   };
 }
 
@@ -746,6 +747,12 @@ const OS_CATALOG = [
     { id: "2019", label: "2019", default_user: "Administrator", root_fs: "ntfs", net_backend: "windows" },
     { id: "2022", label: "2022", default_user: "Administrator", root_fs: "ntfs", net_backend: "windows" },
     { id: "2025", label: "2025", default_user: "Administrator", root_fs: "ntfs", net_backend: "windows" },
+  ]},
+  { family: "esxi", label: "VMware ESXi", versions: [
+    { id: "6.7", label: "6.7", default_user: "root", root_fs: "vmfs", net_backend: "esxi" },
+    { id: "7.0", label: "7.0", default_user: "root", root_fs: "vmfs", net_backend: "esxi" },
+    { id: "8.0", label: "8.0", default_user: "root", root_fs: "vmfs", net_backend: "esxi" },
+    { id: "9.0", label: "9.0", default_user: "root", root_fs: "vmfs", net_backend: "esxi" },
   ]},
   { family: "custom", label: "custom", versions: [
     { id: "generic", label: "generic", default_user: "root", root_fs: "ext4", net_backend: "netplan" },
@@ -829,6 +836,7 @@ function imageKindHTML(id, selected) {
     ["raw-disk", t("img.kind.rawDisk")],
     ["windows-iso", t("img.kind.winIso")],
     ["windows-wim", t("img.kind.winWim")],
+    ["esxi-iso", t("img.kind.esxiIso")],
   ];
   return `<div><label>${t("img.kind")}</label>
     <select id="${escapeHtml(id)}">${kinds.map(([v, lab]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${lab}</option>`).join("")}</select>
@@ -857,6 +865,7 @@ function blankInstallDraft() {
     password: "", timezone: "Asia/Shanghai", firmware: "uefi", disk: "", reboot: true,
     ssh_keys: [""], partitions: defaultParts("uefi", "ubuntu", "24.04"), nics: [blankNic()],
     account_tpl: "", key_tpl: "", wim_index: 0, product_key: "",
+    esxi_disk: "", esxi_key: "", esxi_nic: "",
     key_mode: "none", kms_key_id: "", kms_host: "", remove_defender: false,
   };
 }
@@ -1093,6 +1102,13 @@ function isWindowsImage(img) {
   const f = String(img.os_family || "").toLowerCase();
   return f === "windows" || f.startsWith("windows");
 }
+function isEsxiImage(img) {
+  if (!img) return false;
+  if (img.kind === "esxi-iso") return true;
+  if (img.inspect && img.inspect.esxi) return true;
+  const f = String(img.os_family || "").toLowerCase();
+  return f === "esxi" || f.startsWith("esxi") || f.startsWith("vmware");
+}
 function wimImages(img) {
   return (img && img.inspect && img.inspect.wim_images) || [];
 }
@@ -1151,6 +1167,12 @@ function inspectBadge(img) {
     const n = (inx.wim_images || []).length;
     return `<span class="badge ok">${n ? "WIM ×" + n : "WinPE"}</span>`;
   }
+  if (isEsxiImage(img)) {
+    const bits = [];
+    if (inx.boot_uefi) bits.push("UEFI");
+    if (inx.boot_bios) bits.push("BIOS");
+    return `<span class="badge ${inx.status === "warn" ? "warn" : "ok"}">ESXi ${bits.join(" / ")}</span>`;
+  }
   if (img.kind === "cloud-root" && inx.root_fs && !inx.boot_uefi && !inx.boot_bios) {
     return `<span class="badge ok">rootfs ${escapeHtml(inx.root_fs)}</span>`;
   }
@@ -1168,6 +1190,12 @@ function imageHint(img, firmware) {
     if (!inx || inx.status === "skipped") return t("img.hintWinSkip");
     if (inx.status === "error") return t("img.hintFail", { msg: inx.message || "" });
     return t("img.hintWinOk") + (inx.message ? " " + inx.message : "");
+  }
+  if (isEsxiImage(img)) {
+    const inx = img.inspect;
+    if (!inx || inx.status === "skipped") return t("img.hintEsxiSkip");
+    if (inx.status === "error") return t("img.hintFail", { msg: inx.message || "" });
+    return t("img.hintEsxiOk") + (inx.message ? " " + inx.message : "");
   }
   const whole = isWholeDiskImage(img);
   const inx = img.inspect;
@@ -1217,6 +1245,9 @@ function collectInstallForm() {
   if (g("in-key-mode")) installDraft.key_mode = g("in-key-mode").value || "none";
   if (g("in-kms-id")) installDraft.kms_key_id = g("in-kms-id").value;
   if (g("in-pkey")) installDraft.product_key = g("in-pkey").value.trim();
+  if (g("in-esxi-disk")) installDraft.esxi_disk = g("in-esxi-disk").value.trim();
+  if (g("in-esxi-key")) installDraft.esxi_key = g("in-esxi-key").value.trim();
+  if (g("in-esxi-nic")) installDraft.esxi_nic = g("in-esxi-nic").value.trim();
   if (g("in-kms-host")) installDraft.kms_host = g("in-kms-host").value.trim();
   if (g("in-rm-defender")) installDraft.remove_defender = g("in-rm-defender").checked;
   if (g("in-keys-box")) {
@@ -1403,18 +1434,22 @@ function buildInstallBody() {
     }
   }
   const win = isWindowsImage(selectedImage());
-  const netNics = win ? nics.filter(n => (n.kind || "ethernet") === "ethernet") : nics;
+  const esxiImg = isEsxiImage(selectedImage());
+  const netNics = win ? nics.filter(n => (n.kind || "ethernet") === "ethernet") : esxiImg ? nics.filter(n => (n.kind || "ethernet") === "ethernet") : nics;
   return {
-    machine_id: d.machine_id, image_id: d.image_id, hostname: d.hostname, username: d.username,
+    machine_id: d.machine_id, image_id: d.image_id, hostname: d.hostname,
+    username: esxiImg ? "root" : d.username,
     password: d.password, timezone: d.timezone, firmware: d.firmware,
-    ssh_keys: win ? [] : (d.ssh_keys || []).map(s => s.trim()).filter(Boolean),
-    disk: d.disk, partitions: win ? [] : d.partitions, network: { nics: netNics }, reboot: d.reboot,
+    ssh_keys: (win || esxiImg) ? [] : (d.ssh_keys || []).map(s => s.trim()).filter(Boolean),
+    disk: d.disk, partitions: (win || esxiImg) ? [] : d.partitions, network: { nics: netNics }, reboot: d.reboot,
     wim_index: win ? Number(d.wim_index || 0) : undefined,
-    product_key: win && d.key_mode === "custom" ? (d.product_key || "") : undefined,
+    product_key: esxiImg ? (d.esxi_key || "") : (win && d.key_mode === "custom" ? (d.product_key || "") : undefined),
     kms_key_id: win && d.key_mode === "kms" ? (d.kms_key_id || "") : undefined,
     kms_host: win ? (d.kms_host || "") : undefined,
     remove_defender: win ? !!d.remove_defender : undefined,
     enable_rdp: win ? true : undefined,
+    esxi_disk: esxiImg ? (d.esxi_disk || "") : undefined,
+    esxi_nic: esxiImg ? (d.esxi_nic || "") : undefined,
   };
 }
 
@@ -1443,7 +1478,8 @@ function renderInstall() {
   const nics = machineNics(m);
   const whole = isWholeDiskImage(img);
   const win = isWindowsImage(img);
-  const userPresets = win ? ["Administrator"] : USER_PRESETS;
+  const esxiImg = isEsxiImage(img);
+  const userPresets = win ? ["Administrator"] : esxiImg ? ["root"] : USER_PRESETS;
   const userKnown = userPresets.includes(d.username);
   const step = d.step;
   const wimList = wimImages(img);
@@ -1564,6 +1600,40 @@ function renderInstall() {
       <div id="in-nics-box">${(d.nics.length ? d.nics.filter(n => (n.kind || "ethernet") === "ethernet") : [blankNic()]).map((n, i) => renderNicRow({ ...n, kind: "ethernet" }, i, nics, d.nics)).join("")}</div>
       <p class="hint">${t("in.winNetHint")}</p>
     `;
+  const step2Esxi = `
+      <div class="row">
+        <div><label>${t("in.loginPass")}</label><input id="in-pass" type="password" value="${escapeHtml(d.password)}" placeholder="${t("in.passHintEsxi")}"></div>
+      </div>
+      <p class="hint">${t("in.esxiHint")}</p>
+    `;
+  const step3Esxi = `
+      <div class="row">
+        <div><label>${t("in.disk")}</label>
+          <select id="in-disk">
+            <option value="" ${!d.disk ? "selected" : ""}>${t("in.disk0")}</option>
+            ${disks.map(x => `<option value="${escapeHtml(x.path)}" ${x.path === d.disk ? "selected" : ""}>${escapeHtml(x.path)} · ${fmtBytes(x.size_b)} · ${escapeHtml(x.model || "")}</option>`).join("")}
+          </select>
+          <p class="hint">${t("in.esxiDiskHint")}</p>
+        </div>
+        <div><label>${t("in.esxiDisk")}</label>
+          <input id="in-esxi-disk" value="${escapeHtml(d.esxi_disk || "")}" placeholder="${t("in.esxiDiskPh")}">
+        </div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label>${t("in.esxiKey")}</label>
+          <input id="in-esxi-key" value="${escapeHtml(d.esxi_key || "")}" placeholder="${t("in.esxiKeyPh")}">
+        </div>
+        <div><label>${t("in.esxiNic")}</label>
+          <input id="in-esxi-nic" value="${escapeHtml(d.esxi_nic || "")}" placeholder="vmnic0">
+        </div>
+      </div>
+      <div class="editor-head" style="margin-top:18px">
+        <h4>${t("in.nic")}</h4>
+      </div>
+      ${renderInvProbe(m)}
+      <div id="in-nics-box">${(d.nics.length ? d.nics.filter(n => (n.kind || "ethernet") === "ethernet") : [blankNic()]).map((n, i) => renderNicRow({ ...n, kind: "ethernet" }, i, nics, d.nics)).join("")}</div>
+      <p class="hint">${t("in.esxiNetHint")}</p>
+    `;
   const step3Linux = `
       <div><label>${t("in.disk")}</label>
         <select id="in-disk">
@@ -1615,14 +1685,14 @@ function renderInstall() {
         <div><label>${t("in.tz")}</label><select id="in-tz">${opts(TIMEZONES, d.timezone)}</select></div>
       </div>
       <label class="chk"><input type="checkbox" id="in-reboot" ${d.reboot ? "checked" : ""}> ${t("in.reboot")}</label>
-    ` : step === 2 ? (win ? step2Win : step2Linux) : (win ? step3Win : step3Linux);
+    ` : step === 2 ? (win ? step2Win : esxiImg ? step2Esxi : step2Linux) : (win ? step3Win : esxiImg ? step3Esxi : step3Linux);
 
   view.innerHTML = `
     <div class="panel">
       <div class="steps">
         <span data-step="1" class="${step === 1 ? "on" : ""}">${t("in.step1")}</span>
-        <span data-step="2" class="${step === 2 ? "on" : ""}">${win ? t("in.step2win") : t("in.step2")}</span>
-        <span data-step="3" class="${step === 3 ? "on" : ""}">${win ? t("in.step3win") : t("in.step3")}</span>
+        <span data-step="2" class="${step === 2 ? "on" : ""}">${win ? t("in.step2win") : esxiImg ? t("in.step2esxi") : t("in.step2")}</span>
+        <span data-step="3" class="${step === 3 ? "on" : ""}">${win ? t("in.step3win") : esxiImg ? t("in.step3esxi") : t("in.step3")}</span>
       </div>
       ${stepBody}
       <div class="actions" style="margin-top:18px">
@@ -1641,8 +1711,12 @@ function renderInstall() {
   if (next) next.onclick = () => {
     collectInstallForm();
     if (step === 1 && (!installDraft.machine_id || !installDraft.image_id)) return alert(t("in.needBoth"));
-    if (step === 2 && isWindowsImage(selectedImage()) && !(installDraft.password || "").trim()) {
-      return alert(t("in.needWinPass"));
+    const stepImg = selectedImage();
+    if (step === 2 && (isWindowsImage(stepImg) || isEsxiImage(stepImg)) && !(installDraft.password || "").trim()) {
+      return alert(t(isEsxiImage(stepImg) ? "in.needEsxiPass" : "in.needWinPass"));
+    }
+    if (step === 2 && isEsxiImage(stepImg) && (installDraft.password || "").length < 8) {
+      return alert(t("in.needEsxiPass"));
     }
     installDraft.step = step + 1;
     renderInstall();
@@ -1664,6 +1738,7 @@ function renderInstall() {
     const img = selectedImage();
     const v = img ? osVersion(img.os_family, img.os_version) : null;
     if (v && v.default_user) installDraft.username = v.default_user;
+    if (isEsxiImage(img)) installDraft.username = "root";
     installDraft.partitions = defaultParts(installDraft.firmware, img && img.os_family, img && img.os_version);
     installDraft.wim_index = isWindowsImage(img) ? defaultWIMIndex(img) : 0;
     renderInstall();
@@ -1824,8 +1899,10 @@ function renderInstall() {
     if (!body.machine_id || !body.image_id) return alert(t("in.needBoth"));
     const img = selectedImage();
     const win = isWindowsImage(img);
-    if (win) {
-      if (!(body.password || "").trim()) return alert(t("in.needWinPass"));
+    const esxiImg = isEsxiImage(img);
+    if (win || esxiImg) {
+      if (!(body.password || "").trim()) return alert(t(win ? "in.needWinPass" : "in.needEsxiPass"));
+      if (esxiImg && body.password.length < 8) return alert(t("in.needEsxiPass"));
     } else if (img && img.inspect) {
       const inx = img.inspect;
       if (inx.status === "error") return alert(t("in.imgFail", { msg: inx.message || t("insp.bad") }));
@@ -1843,7 +1920,7 @@ function renderInstall() {
         }
       }
     }
-    if (!win && !isWholeDiskImage(img)) {
+    if (!win && !esxiImg && !isWholeDiskImage(img)) {
       const roots = (body.partitions || []).filter(p => p.mount === "/");
       if (roots.length !== 1) return alert(t("in.needRoot"));
     }

@@ -713,6 +713,9 @@ func RedactJob(j model.Job) model.Job {
 		if _, ok := cp["product_key"]; ok {
 			cp["product_key"] = ""
 		}
+		if _, ok := cp["esxi_token"]; ok {
+			cp["esxi_token"] = ""
+		}
 		j.Params = cp
 	}
 	return j

@@ -25,6 +25,7 @@
 15. [自检清单](#15-自检清单)
 16. [常见问题](#16-常见问题)
 17. [外部认证（AD/LDAP、OIDC SSO）](#17-外部认证adldapoidc-sso)
+18. [VMware ESXi 安装](#18-vmware-esxi-安装)
 
 ---
 
@@ -1086,3 +1087,83 @@ auth:
 - 优先级：环境变量密钥 > 数据库配置 > YAML 配置。数据库配置存在时，YAML 的 `auth` 段不再生效。
 - 密钥在 SQLite 中以明文保存（除非改用环境变量），请保护 `data/rackauto.db` 的备份与文件权限。
 - 当前没有角色/权限模型：任何已登录控制台的账号都能修改这项配置。请先用组/用户白名单限制外部账号。
+
+---
+
+## 18. VMware ESXi 安装
+
+Rack-auto 支持上传官方 **VMware ESXi 安装 ISO**，PXE 引导 ESXi 安装程序并下发 kickstart 自动安装到物理盘。
+
+### 18.1 和 MAAS 的做法对照
+
+MAAS 的 ESXi 支持（`maascommon/osystem/esxi.py` + `packer-maas/vmware-esxi`）是：先用 Packer 在 KVM 里按 `KS.CFG` 装好 ESXi，导出整盘 `dd.gz` 镜像；部署时 MAAS 把镜像 dd 到目标盘，再由镜像里的 `%firstboot` 脚本读 MAAS metadata 应用网络。它不能直接部署 ESXi ISO。
+
+Rack-auto 采用同类的 **kickstart 自动化**，但不预构建镜像、不克隆已安装磁盘：
+
+- 直接网络引导官方 ESXi 安装程序（`boot.cfg` + `efi/boot/bootx64.efi` / `mboot.c32`）；
+- 每个任务动态生成 `ks.cfg`（root 密码哈希、主机名、网络、目标盘、许可证、完成回调）；
+- ESXi 安装程序从控制面 HTTP 拉取 `boot.cfg` 里列出的全部模块。
+
+这样每台机器都是从 ISO 全新安装，不涉及 ESXi 7.0 U2+ 禁止的磁盘克隆，也没有共享 VMFS 的数据损坏风险。限制是只支持 x86_64，并且只能配置一块物理网卡（见 18.4）。
+
+### 18.2 准备镜像
+
+1. 在「镜像」页系统选 **VMware ESXi**（版本 6.7 / 7.0 / 8.0 / 9.0 仅作标记，实际以 ISO 为准），类型选 **VMware ESXi ISO**。
+2. 上传官方 ISO（或登记控制面可访问的 URL 后再点「检测」）。ISO 必须在**控制面本地**，检测会：
+   - 确认 ISO 里有 `boot.cfg`、`mboot.c32` / `efi/boot/bootx64.efi`；
+   - 把全部安装文件解到 `data/esxi/<image-id>/`，供网络加载器通过 HTTP 读取；
+   - 检查 `boot.cfg` 的 `modules=` 在解包后是否齐全。
+3. 删除镜像时会一并删除 `data/esxi/<image-id>/`。
+
+### 18.3 下发安装
+
+打开「装机」，选择机器和 VMware ESXi 镜像：
+
+1. 第 1 步：主机名（会经过 DNS 清洗后写入 `network --hostname`）、固件（**UEFI 推荐**）。
+2. 第 2 步：**root 密码**（至少 8 位，满足 ESXi 密码策略）。ESXi 没有 SSH 公钥注入。
+3. 第 3 步：
+   - 物理网卡：DHCP 或静态 IP/网关/DNS；安装时写入 kickstart。另外填 `ESXi 网卡设备`（默认 `vmnic0`；按 ESXi 实际枚举改成 `vmnic1` 等）。kickstart 按 `vmnicN` 定位设备，不使用 MAC；
+   - `ESXi 目标磁盘 ID`：留空使用 `install --firstdisk`；多盘机器建议填 `naa.600...` 或 `t10...`（用 `esxcli storage core device list` 可查）。下拉框里的 `/dev/sdX` 只作参考，不作为 kickstart 磁盘参数；
+   - `ESXi 许可证密钥`：可留空（评估模式），或填 `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`；
+   - 不支持 Bond；VLAN 可通过 API 下发（见 18.5），向导里请直接给物理网卡配静态地址。
+
+任务创建后机器设为 `installing`，等待 PXE。流程：
+
+```
+PXE → iPXE → /ipxe/script（ESXi 任务）
+    → /esxi/<job>/boot.cfg（prefix=.../files/，kernelopt=runweasel ks=.../ks.cfg）
+    → ESXi 加载器从 /esxi/<job>/files/ 拉取 b.b00 和各模块
+    → 安装程序读取 /esxi/<job>/ks.cfg 自动分区、安装
+    → %post 用 wget/curl 回调 /api/v1/esxi/done?job=...&token=...
+    → 任务 succeeded，机器 provisioned，下次从本地磁盘启动
+```
+
+`%firstboot` 会尝试开启 SSH 和放行 sshServer 防火墙；生产环境请按需收紧。
+
+### 18.4 固件：UEFI 与 BIOS
+
+- **UEFI（推荐，ESXi 7/8/9 默认）**：iPXE 加载 `efi/boot/bootx64.efi` 并传 `-c <boot.cfg URL>`，`boot.cfg` 的 `prefix` 指向控制面 HTTP。`ipxe.efi` / `snponly.efi` 即可，不需要额外编译。
+- **BIOS**：iPXE 需要把 `mboot.c32` 当 COMBOOT 镜像加载。Rack-auto 内置的 iPXE 是官方 release v2.0.0，**没有启用 `IMAGE_COMBOOT`**，所以 BIOS 机器直接用内置 `undionly.kpxe` 引导 `mboot.c32` 会失败。要跑 BIOS ESXi，请：
+  1. 用启用 `#define IMAGE_COMBOOT` 的 iPXE 重新编译 `undionly.kpxe`；
+  2. 覆盖 `data/tftp/undionly.kpxe`（替换内置文件后重启控制面即可，`bootstrap` 的 `InstallIPXE` 会重新写入内置版本，注意顺序）。
+  
+  或者直接把机器固件切到 UEFI。ISO/虚拟光驱方式不受此限制。
+
+### 18.5 kickstart 细节与 API
+
+- `ks.cfg` 由 `internal/esxi` 生成，root 密码用 `rootpw --iscrypted` 写 SHA-512 哈希，任务参数里的明文密码不会出现在 kickstart 里。
+- 网络：`network --bootproto=dhcp|static --device=<vmnicN> --hostname=<host>`；静态时带 `--ip --netmask --gateway --nameserver`；VLAN 带 `--vlanid`。设备默认 `vmnic0`，可在向导里改；只取配置里的第一块物理网卡，若同一网卡下有 VLAN 条目，VLAN ID 会并入该物理网卡。
+- 安装命令：`install --firstdisk|--disk=<id> --overwritevmfs --ignoreprereqwarnings --ignoreprereqerrors --forceunsupportedinstall`。
+- 许可证：`serialnum --esx=<key>`。
+- 安装完成回调：`GET /api/v1/esxi/done?job=<job>&token=<token>`，token 是创建任务时生成的随机值，只出现在 kickstart 和任务参数里（Web 接口会对 `esxi_token` 脱敏）。回调是幂等的。
+- `boot.cfg` / `ks.cfg` / 模块文件通过 `/esxi/<job>/...` 提供；`<job>` 是随机的任务 ID，作为这次安装的 capability。任务处于 `failed` / `cancelled` / `succeeded` 时不再提供文件。
+- 若 `%post` 回调失败（例如控制面不可达），任务会停在 `running`；修复网络后可以在任务页删除重来。安装本身已在本机完成，重启后会进 ESXi。
+
+### 18.6 排错
+
+- **卡在 PXE 或找不到 boot.cfg**：确认 `public_url` 对安装网可达，浏览器或 `curl` 打开 `/esxi/<job>/boot.cfg` 应有内容（任务 pending/running 期间有效）。
+- **启动后提示找不到模块**：在「镜像」页重新点「检测」，确认检测状态没有 `modules missing` 警告；或检查 `data/esxi/<image-id>/` 是否完整。
+- **kickstart 没有被读取**：检查 `boot.cfg` 里的 `kernelopt` 是否带 `ks=...`；ESXi 控制台按 `Alt+F1` / 查看安装日志。
+- **密码被拒绝**：改用满足 ESXi 策略的 8 位以上密码（大小写、数字、符号）。
+- **任务一直 running**：安装完成但回调没到控制面；看 `public_url` 与防火墙。ESXi 主机应已安装完成并重启。
+- **BIOS 机器失败**：见 18.4，换 UEFI 或 COMBOOT 版 iPXE。

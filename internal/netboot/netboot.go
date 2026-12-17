@@ -92,6 +92,56 @@ func (v *StoreView) WindowsInstall(mac string) (job model.Job, img model.Image, 
 	return
 }
 
+func (v *StoreView) ESXiInstall(mac string) (job model.Job, img model.Image, spec model.InstallSpec, ok bool) {
+	if v == nil || v.S == nil {
+		return
+	}
+	m, err := v.MachineByMAC(mac)
+	if err != nil {
+		return
+	}
+	jobs, err := v.S.ListJobs(m.ID, 40)
+	if err != nil {
+		return
+	}
+	var pending, running model.Job
+	var pendingImg, runningImg model.Image
+	var haveP, haveR bool
+	for _, j := range jobs {
+		if j.Type != model.JobInstall {
+			continue
+		}
+		if j.Status != model.JobPending && j.Status != model.JobRunning {
+			continue
+		}
+		if j.ImageID == "" {
+			continue
+		}
+		im, err := v.S.GetImage(j.ImageID)
+		if err != nil || !im.IsESXi() {
+			continue
+		}
+		if j.Status == model.JobPending {
+			if !haveP || j.CreatedAt.Before(pending.CreatedAt) {
+				pending, pendingImg, haveP = j, im, true
+			}
+			continue
+		}
+		if !haveR || j.CreatedAt.After(running.CreatedAt) {
+			running, runningImg, haveR = j, im, true
+		}
+	}
+	if haveP {
+		spec, _ = model.ParseInstallSpec(pending.Params)
+		return pending, pendingImg, spec, true
+	}
+	if haveR {
+		spec, _ = model.ParseInstallSpec(running.Params)
+		return running, runningImg, spec, true
+	}
+	return
+}
+
 func New(cfg config.Config, st *store.Store) *Service {
 	s := &Service{Cfg: cfg, Store: &StoreView{S: st}, dhcpCfg: cfg.DHCP}
 	s.dhcpCfg.Normalize()
@@ -265,6 +315,9 @@ sanboot --no-describe --drive 0x80 || exit
 `
 	}
 	if s.Store != nil {
+		if job, img, spec, ok := s.Store.ESXiInstall(mac); ok {
+			return s.esxiScript(base, mac, arch, platform, job, img, spec)
+		}
 		if job, img, spec, ok := s.Store.WindowsInstall(mac); ok {
 			return s.windowsPEScript(base, mac, arch, job, img, spec)
 		}
@@ -319,6 +372,37 @@ initrd --name fail.json ${base}/ipxe/windows/%s/fail.json fail.json
 initrd --name curl.exe ${base}/winpe/curl.exe curl.exe
 boot
 `, job.ID, base, boot, mac, mac, mac, mac, mac, mac)
+}
+
+func (s *Service) esxiScript(base, mac, arch, platform string, job model.Job, img model.Image, spec model.InstallSpec) string {
+	_ = mac
+	_ = spec
+	if ArchDir(arch) != "x86_64" {
+		return `#!ipxe
+echo Rack-auto: VMware ESXi netboot requires x86_64
+sleep 10
+exit
+`
+	}
+	base = strings.TrimRight(base, "/")
+	loader := "mboot.c32"
+	if platformToFirmware(platform) == model.FirmwareUEFI {
+		loader = "efi/boot/bootx64.efi"
+	}
+	if img.Inspect != nil {
+		if loader == "mboot.c32" && !img.Inspect.BootBIOS && img.Inspect.BootUEFI {
+			loader = "efi/boot/bootx64.efi"
+		}
+		if loader != "mboot.c32" && !img.Inspect.BootUEFI && img.Inspect.BootBIOS {
+			loader = "mboot.c32"
+		}
+	}
+	return fmt.Sprintf(`#!ipxe
+echo Rack-auto VMware ESXi job %s
+set base %s
+kernel ${base}/esxi/%s/files/%s -c ${base}/esxi/%s/boot.cfg
+boot
+`, job.ID, base, job.ID, loader, job.ID)
 }
 
 func (s *Service) layerFSPath(archDir string) string {
