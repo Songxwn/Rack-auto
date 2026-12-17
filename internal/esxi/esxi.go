@@ -136,6 +136,7 @@ func BootConfig(orig, prefix, ksURL string) string {
 		switch key {
 		case "prefix":
 			hadPrefix = true
+			out = append(out, "prefix="+prefix)
 		case "kernelopt":
 			hadKernelOpt = true
 			opt := "runweasel"
@@ -170,16 +171,7 @@ func BootConfig(orig, prefix, ksURL string) string {
 		}
 		out = append(out, "kernelopt="+opt)
 	}
-	// prefix must be present even if the original had an empty prefix= line.
-	var fixed []string
-	for _, line := range out {
-		if strings.HasPrefix(strings.TrimSpace(line), "prefix=") {
-			fixed = append(fixed, "prefix="+prefix)
-			continue
-		}
-		fixed = append(fixed, line)
-	}
-	return strings.Join(fixed, "\n") + "\n"
+	return strings.Join(out, "\n") + "\n"
 }
 
 // Netmask returns the dotted netmask for a CIDR address.
