@@ -35,11 +35,12 @@ const (
 	JobFailed    = "failed"
 	JobCancelled = "cancelled"
 
-	ImageCloudDisk   = "cloud-disk"
-	ImageCloudRoot   = "cloud-root"
-	ImageRawDisk     = "raw-disk"
-	ImageWindowsISO  = "windows-iso"
-	ImageWindowsWIM  = "windows-wim"
+	ImageCloudDisk  = "cloud-disk"
+	ImageCloudRoot  = "cloud-root"
+	ImageRawDisk    = "raw-disk"
+	ImageWindowsISO = "windows-iso"
+	ImageWindowsWIM = "windows-wim"
+	ImageESXiISO    = "esxi-iso"
 
 	NICEthernet = "ethernet"
 	NICBond     = "bond"
@@ -249,6 +250,8 @@ type ImageInspect struct {
 	Warnings     []string           `json:"warnings,omitempty"`
 	Partitions   []InspectPartition `json:"partitions,omitempty"`
 	Windows      bool               `json:"windows,omitempty"`
+	ESXi         bool               `json:"esxi,omitempty"`
+	ESXiVersion  string             `json:"esxi_version,omitempty"`
 	WIMImages    []WIMImage         `json:"wim_images,omitempty"`
 	BootWIM      string             `json:"boot_wim,omitempty"`
 	InstallWIM   string             `json:"install_wim,omitempty"`
@@ -280,6 +283,10 @@ func IsWindowsKind(kind string) bool {
 	return kind == ImageWindowsISO || kind == ImageWindowsWIM
 }
 
+func IsESXiKind(kind string) bool {
+	return kind == ImageESXiISO
+}
+
 func (img Image) IsWindows() bool {
 	if IsWindowsKind(img.Kind) {
 		return true
@@ -289,6 +296,18 @@ func (img Image) IsWindows() bool {
 	}
 	f := strings.ToLower(strings.TrimSpace(img.OSFamily))
 	return f == "windows" || strings.HasPrefix(f, "windows")
+}
+
+// IsESXi reports whether the image is a VMware ESXi installer ISO.
+func (img Image) IsESXi() bool {
+	if IsESXiKind(img.Kind) {
+		return true
+	}
+	if img.Inspect != nil && img.Inspect.ESXi {
+		return true
+	}
+	f := strings.ToLower(strings.TrimSpace(img.OSFamily))
+	return f == "esxi" || strings.HasPrefix(f, "esxi") || strings.HasPrefix(f, "vmware")
 }
 
 func (in *ImageInspect) Compatible(kind, firmware string) error {
@@ -302,6 +321,9 @@ func (in *ImageInspect) Compatible(kind, firmware string) error {
 		if in.Windows && len(in.WIMImages) == 0 && in.Status == "ok" {
 			return fmt.Errorf("Windows image has no WIM editions; re-inspect or upload install.wim")
 		}
+		return nil
+	}
+	if IsESXiKind(kind) || in.ESXi {
 		return nil
 	}
 	whole := kind == ImageCloudDisk || kind == ImageRawDisk
@@ -367,6 +389,9 @@ type InstallSpec struct {
 	KMSHost        string      `json:"kms_host,omitempty"`
 	RemoveDefender bool        `json:"remove_defender,omitempty"`
 	EnableRDP      bool        `json:"enable_rdp"`
+	// ESXiDisk is an optional kickstart disk id (naa.* / t10.*); empty = --firstdisk.
+	ESXiDisk  string `json:"esxi_disk,omitempty"`
+	ESXiToken string `json:"esxi_token,omitempty"`
 }
 
 type Partition struct {

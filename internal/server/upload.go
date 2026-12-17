@@ -325,6 +325,8 @@ func (s *Server) completeImageUpload(w http.ResponseWriter, r *http.Request) {
 	if img.Kind == "" {
 		if osprofile.IsWindows(img.OSFamily) {
 			img.Kind = model.ImageWindowsISO
+		} else if osprofile.IsESXi(img.OSFamily) {
+			img.Kind = model.ImageESXiISO
 		} else {
 			img.Kind = model.ImageCloudDisk
 		}
