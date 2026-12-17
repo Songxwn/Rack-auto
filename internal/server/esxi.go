@@ -289,24 +289,20 @@ func esxiNetwork(spec model.InstallSpec) esxiNet {
 		}
 	}
 	out := esxiNet{}
-	src := phys
-	if src == nil && vlan != nil {
-		src = vlan
-	}
-	if src != nil {
-		if strings.EqualFold(src.Method, "static") && strings.TrimSpace(src.Address) != "" {
-			out.address = strings.TrimSpace(src.Address)
-			out.gateway = strings.TrimSpace(src.Gateway)
-			out.dns = src.DNS
-		}
-		if src.Type() == model.NICVLAN {
-			out.vlanID = src.VLANID
-		}
-	}
-	if out.vlanID == 0 && vlan != nil && phys != nil {
-		if strings.EqualFold(strings.TrimSpace(vlan.Parent), strings.TrimSpace(phys.Name)) || vlan.Parent == "" {
+	// A VLAN row usually carries the management address; fold it into the
+	// physical NIC's kickstart VLAN settings. Otherwise use the physical row.
+	addrSrc := phys
+	if vlan != nil && vlan.VLANID > 0 {
+		parent := strings.TrimSpace(vlan.Parent)
+		if phys == nil || parent == "" || strings.EqualFold(parent, strings.TrimSpace(phys.Name)) {
+			addrSrc = vlan
 			out.vlanID = vlan.VLANID
 		}
+	}
+	if addrSrc != nil && strings.EqualFold(addrSrc.Method, "static") && strings.TrimSpace(addrSrc.Address) != "" {
+		out.address = strings.TrimSpace(addrSrc.Address)
+		out.gateway = strings.TrimSpace(addrSrc.Gateway)
+		out.dns = addrSrc.DNS
 	}
 	return out
 }
@@ -340,6 +336,10 @@ func (s *Server) esxiDone(w http.ResponseWriter, r *http.Request) {
 	}
 	if j.Status == model.JobSucceeded {
 		writeJSON(w, 200, map[string]any{"ok": true, "already": true})
+		return
+	}
+	if j.Status == model.JobFailed || j.Status == model.JobCancelled {
+		http.Error(w, "job is no longer active", http.StatusConflict)
 		return
 	}
 	now := time.Now().UTC()
