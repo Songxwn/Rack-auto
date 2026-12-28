@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Songxwn/Rack-auto/internal/bootstrap"
 	"github.com/Songxwn/Rack-auto/internal/config"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 	"github.com/Songxwn/Rack-auto/internal/netboot"
 	"github.com/Songxwn/Rack-auto/internal/server"
 	"github.com/Songxwn/Rack-auto/internal/store"
@@ -60,25 +62,31 @@ func main() {
 	if *dataDir != "" {
 		cfg.DataDir = *dataDir
 	}
+	if err := logging.Setup(cfg.Logging); err != nil {
+		log.Printf("logging: %v", err)
+	} else {
+		defer logging.Close()
+	}
 	if err := cfg.EnsureDirs(); err != nil {
-		log.Fatal(err)
+		logging.Fatalf("%v", err)
 	}
 	if err := bootstrap.CheckRAMOS(cfg); err != nil {
-		log.Printf("WARNING: %v", err)
+		logging.Warnf("%v", err)
 	}
 	if err := bootstrap.InstallIPXE(cfg.TFTPDir()); err != nil {
-		log.Printf("install bundled iPXE: %v", err)
+		logging.Warnf("install bundled iPXE: %v", err)
 	}
 	if err := winpecurl.Install(cfg); err != nil {
-		log.Printf("WinPE curl.exe: %v", err)
+		logging.Warnf("WinPE curl.exe: %v", err)
 	} else if p := winpecurl.Path(cfg); p != "" {
-		log.Printf("WinPE curl.exe %s", p)
+		logging.Infof("WinPE curl.exe %s", p)
 	}
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
-		log.Fatal(err)
+		logging.Fatalf("%v", err)
 	}
 	defer st.Close()
+	applyStoredLogging(st)
 	if cfg.APIToken != "" {
 		_ = st.SetSetting("api_token", cfg.APIToken)
 	}
@@ -90,24 +98,24 @@ func main() {
 
 	nb := netboot.New(cfg, st)
 	if err := nb.StartTFTP(); err != nil {
-		log.Printf("TFTP start failed (needs privileged port 69): %v", err)
+		logging.Warnf("TFTP start failed (needs privileged port 69): %v", err)
 	} else {
-		log.Printf("TFTP %s dir %s", cfg.TFTPListen, cfg.TFTPDir())
+		logging.Infof("TFTP %s dir %s", cfg.TFTPListen, cfg.TFTPDir())
 	}
 	if err := nb.StartDHCP(); err != nil {
-		log.Printf("DHCP start failed: %v", err)
+		logging.Errorf("DHCP start failed: %v", err)
 	} else if nb.CurrentDHCP().Enabled {
 		st := nb.DHCPStatus()
-		log.Printf("DHCP iface %s listen %s", st.Interface, st.Listen)
+		logging.Infof("DHCP iface %s listen %s", st.Interface, st.Listen)
 	}
 
 	srv := server.New(cfg, st, nb)
 	srv.Version = Version
 	httpSrv := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second}
 	go func() {
-		log.Printf("console http://%s  version %s", displayAddr(cfg.Listen), Version)
+		logging.Infof("console http://%s  version %s", displayAddr(cfg.Listen), Version)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal(err)
+			logging.Errorf("http server: %v", err)
 		}
 	}()
 	ch := make(chan os.Signal, 1)
@@ -241,6 +249,22 @@ ISO flags:
   -dns string          comma-separated DNS servers
   -dhcp                force DHCP even when -ip is set
 `, Version)
+}
+
+func applyStoredLogging(st *store.Store) {
+	raw := strings.TrimSpace(st.Setting("logging_config", ""))
+	if raw == "" {
+		return
+	}
+	var lc config.Logging
+	if err := json.Unmarshal([]byte(raw), &lc); err != nil {
+		logging.Warnf("stored logging config: %v", err)
+		return
+	}
+	lc.Normalize()
+	if err := logging.Setup(lc); err != nil {
+		logging.Warnf("stored logging config: %v", err)
+	}
 }
 
 func env(k, d string) string {

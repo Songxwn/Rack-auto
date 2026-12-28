@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/Songxwn/Rack-auto/internal/authn"
 	"github.com/Songxwn/Rack-auto/internal/cryptpw"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 )
 
 const (
@@ -244,7 +244,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			case err == nil:
 				sessUser, method, subject = res.Username, authLDAP, res.Subject
 			case errors.Is(err, authn.ErrUnavailable):
-				log.Printf("ldap login %s: %v", user, err)
+				logging.Warnf("ldap login %s: %v", user, err)
 			}
 		}
 	}

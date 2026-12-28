@@ -4,10 +4,11 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Songxwn/Rack-auto/internal/logging"
 )
 
 const oidcStateCookie = "rackauto_oidc_state"
@@ -76,9 +77,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(msg string, err error) {
 		if err != nil {
-			log.Printf("oidc login: %s: %v", msg, err)
+			logging.Warnf("oidc login: %s: %v", msg, err)
 		} else {
-			log.Printf("oidc login: %s", msg)
+			logging.Warnf("oidc login: %s", msg)
 		}
 		s.clearOIDCCookie(w, r)
 		http.Redirect(w, r, "/?sso_error=1", http.StatusFound)
