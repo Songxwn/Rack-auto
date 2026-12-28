@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -22,6 +21,7 @@ import (
 	"github.com/Songxwn/Rack-auto/internal/config"
 	"github.com/Songxwn/Rack-auto/internal/esxi"
 	"github.com/Songxwn/Rack-auto/internal/imageinspect"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 	"github.com/Songxwn/Rack-auto/internal/model"
 	"github.com/Songxwn/Rack-auto/internal/netboot"
 	"github.com/Songxwn/Rack-auto/internal/osprofile"
@@ -55,11 +55,11 @@ func New(cfg config.Config, st *store.Store, nb *netboot.Service) *Server {
 	a, _ := s.effectiveAuth()
 	mgr, err := authn.New(a)
 	if err != nil {
-		log.Printf("external auth: %v", err)
+		logging.Warnf("external auth: %v", err)
 	}
 	s.Authn = mgr
 	if err := s.ensureWebAccount(); err != nil {
-		log.Printf("web account: %v", err)
+		logging.Errorf("web account: %v", err)
 	}
 	return s
 }
@@ -94,6 +94,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/events", s.webAuth(s.events))
 	mux.HandleFunc("GET /api/v1/settings", s.webAuth(s.getSettings))
 	mux.HandleFunc("PUT /api/v1/settings", s.webAuth(s.putSettings))
+	mux.HandleFunc("GET /api/v1/logging/settings", s.webAuth(s.getLoggingSettings))
+	mux.HandleFunc("PUT /api/v1/logging/settings", s.webAuth(s.putLoggingSettings))
+	mux.HandleFunc("DELETE /api/v1/logging/settings", s.webAuth(s.resetLoggingSettings))
 	mux.HandleFunc("GET /api/v1/nics", s.webAuth(s.listNICs))
 	mux.HandleFunc("POST /api/v1/dhcp/apply", s.webAuth(s.applyDHCP))
 	mux.HandleFunc("POST /api/v1/dhcp/stop", s.webAuth(s.stopDHCP))
@@ -196,7 +199,7 @@ func withLog(next http.Handler) http.Handler {
 		start := time.Now()
 		next.ServeHTTP(w, r)
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/ipxe/") || strings.HasPrefix(r.URL.Path, "/winpe/") {
-			log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start).Truncate(time.Millisecond))
+			logging.Debugf("%s %s %s", r.Method, r.URL.Path, time.Since(start).Truncate(time.Millisecond))
 		}
 	})
 }

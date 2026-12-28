@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Songxwn/Rack-auto/internal/bootstrap"
 	"github.com/Songxwn/Rack-auto/internal/imageinspect"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 	"github.com/Songxwn/Rack-auto/internal/model"
 	"github.com/Songxwn/Rack-auto/internal/netboot"
 	"github.com/Songxwn/Rack-auto/internal/provision"
@@ -138,7 +138,7 @@ func (s *Server) materializeWindows(img *model.Image, src string) {
 			if in.Status == "ok" {
 				in.Status = "warn"
 			}
-			log.Printf("WinPE TargetPath fix %s: %v", bootDst, err)
+			logging.Warnf("WinPE TargetPath fix %s: %v", bootDst, err)
 		}
 	} else if in.BootWIM == "" {
 		in.Warnings = append(in.Warnings, "WinPE boot.wim missing; upload a Windows Server ISO of the same generation")
@@ -284,7 +284,7 @@ func (s *Server) serveWinPayload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := winpefix.FixBootWIM(p); err != nil {
-			log.Printf("WinPE TargetPath fix %s: %v", p, err)
+			logging.Warnf("WinPE TargetPath fix %s: %v", p, err)
 		}
 		http.ServeFile(w, r, p)
 	case "install.wim", "install.esd":
@@ -337,7 +337,7 @@ func (s *Server) serveWinPayload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := io.CopyN(w, io.NewSectionReader(f, off, sz), sz); err != nil {
-			log.Printf("serve %s: %v", name, err)
+			logging.Warnf("serve %s: %v", name, err)
 		}
 	default:
 		http.NotFound(w, r)
@@ -398,7 +398,7 @@ func (s *Server) removeWindowsPayload(id string) {
 	}
 	p := filepath.Join(s.Cfg.ImagesDir(), "win", id)
 	if err := os.RemoveAll(p); err != nil {
-		log.Printf("remove windows payload %s: %v", id, err)
+		logging.Warnf("remove windows payload %s: %v", id, err)
 	}
 }
 

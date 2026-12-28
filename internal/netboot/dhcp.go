@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/insomniacslk/dhcp/iana"
 
 	"github.com/Songxwn/Rack-auto/internal/config"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 )
 
 type DHCPStatus struct {
@@ -145,7 +145,7 @@ func (s *Service) startDHCPLocked() error {
 		return err
 	}
 	if gw := d.EffectiveRouter(serverIP); gw != d.Router {
-		log.Printf("DHCP router %q is not in PXE subnet %s; using %s", d.Router, d.Subnet, gw)
+		logging.Warnf("DHCP router %q is not in PXE subnet %s; using %s", d.Router, d.Subnet, gw)
 		d.Router = gw
 		s.dhcpCfg.Router = gw
 		_ = s.persistDHCP(d)
@@ -172,7 +172,7 @@ func (s *Service) startDHCPLocked() error {
 	s.dhcpErr = ""
 	s.dhcpSince = time.Now().UTC()
 	go s.serveDHCP(srv, d.Interface)
-	log.Printf("DHCP on %s listen %s  pool %s-%s  next-server %s  pxe_only=%v", d.Interface, laddr, d.RangeStart, d.RangeEnd, serverIP, d.PXEOnlyEnabled())
+	logging.Infof("DHCP on %s listen %s  pool %s-%s  next-server %s  pxe_only=%v", d.Interface, laddr, d.RangeStart, d.RangeEnd, serverIP, d.PXEOnlyEnabled())
 	return nil
 }
 
@@ -185,7 +185,7 @@ func (s *Service) serveDHCP(srv *server4.Server, iface string) {
 		s.dhcpOn = false
 		if err != nil && !isConnClosed(err) {
 			s.dhcpErr = err.Error()
-			log.Printf("DHCP (%s) exited: %v", iface, err)
+			logging.Errorf("DHCP (%s) exited: %v", iface, err)
 		}
 	}
 }
@@ -250,7 +250,7 @@ func (s *Service) dhcpHandler(d config.DHCP, serverIP net.IP, mask net.IPMask, l
 		} else {
 			reply.UpdateOption(dhcpv4.OptMessageType(dhcpv4.MessageTypeAck))
 		}
-		log.Printf("DHCP %s %s -> %s boot=%s", mt, m.ClientHWAddr, ip, filename)
+		logging.Debugf("DHCP %s %s -> %s boot=%s", mt, m.ClientHWAddr, ip, filename)
 		_, _ = conn.WriteTo(reply.ToBytes(), peer)
 	}
 }

@@ -26,6 +26,7 @@
 16. [常见问题](#16-常见问题)
 17. [外部认证（AD/LDAP、OIDC SSO）](#17-外部认证adldapoidc-sso)
 18. [VMware ESXi 安装](#18-vmware-esxi-安装)
+19. [日志与 syslog](#19-日志与-syslog)
 
 ---
 
@@ -1188,3 +1189,94 @@ PXE → iPXE → /ipxe/script（ESXi 任务）
 - **密码被拒绝**：改用满足 ESXi 策略的 8 位以上密码（大小写、数字、符号）。
 - **任务一直 running**：安装完成但回调没到控制面；看 `public_url` 与防火墙。ESXi 主机应已安装完成并重启。
 - **BIOS 机器失败**：见 18.4，换 UEFI 或 COMBOOT 版 iPXE。
+
+---
+
+## 19. 日志与 syslog
+
+Rack-auto 的应用日志默认写到 stderr，可以设置等级，并同时转发到外部 syslog 服务器。控制台的「事件」（登录、装机任务变化、错误提示等）也会转发到 syslog。
+
+### 19.1 日志等级
+
+| 等级 | 本地输出 | 说明 |
+| --- | --- | --- |
+| `debug` | 全部 | 额外包含 API 请求、DHCP 分配等细节 |
+| `info` | info/warn/error | 默认。服务启动、DHCP/TFTP、登录等 |
+| `warn` | warn/error | 仅警告和错误 |
+| `error` | error | 仅错误 |
+
+本地输出形如：
+
+```
+rackauto 2026/12/28 10:00:00 [INFO] console http://0.0.0.0:8080  version v0.10.0
+rackauto 2026/12/28 10:00:05 [WARN] ldap login alice: identity provider unavailable
+```
+
+`debug` 下的请求日志会比较多，生产环境建议 `info` 或 `warn`。
+
+### 19.2 配置（YAML）
+
+```yaml
+logging:
+  level: info
+  syslog:
+    enabled: true
+    network: udp               # udp | tcp | tls
+    address: "10.0.0.10:514"
+    format: rfc5424            # rfc5424 | rfc3164
+    facility: local0
+    tag: rackauto
+    level: ""                  # 空 = 跟随 logging.level
+    insecure_skip_verify: false
+    timeout_sec: 5
+```
+
+也可以在 Web 左侧「**日志**」页修改，保存到数据库并立即生效，不需要重启：
+
+- 数据库配置优先于 YAML；「恢复配置文件设置」删除数据库覆盖，回退 YAML / 默认值。
+- 数据库里的配置重启后仍生效（启动时先读 YAML，打开数据库后再应用库里的配置）。
+- 保存前会校验：协议只能是 `udp`/`tcp`/`tls`，地址必须是 `host:port`，格式只能是 `rfc5424`/`rfc3164`，facility、tag、等级和超时都会检查；校验失败不会落库。
+- 对应 API（需登录）：`GET /api/v1/logging/settings`、`PUT /api/v1/logging/settings`、`DELETE /api/v1/logging/settings`。
+
+### 19.3 syslog 行为
+
+- **协议**：`udp`（简单，不保证送达）、`tcp`、`tls`（TLS 1.2+，默认校验证书，`insecure_skip_verify` 可关闭）。
+- **格式**：
+  - `rfc5424`（默认）：`<PRI>1 TIMESTAMP HOSTNAME rackauto PID - - MESSAGE`
+  - `rfc3164`：`<PRI>Mmm dd hh:mm:ss HOSTNAME rackauto[PID]: MESSAGE`
+- **PRI** = `facility × 8 + severity`。facility 支持 `kern`、`user`、`daemon`、`auth`、`syslog`、`local0`–`local7` 等；等级映射：`debug`→7、`info`→6、`warn`→4、`error`→3。
+- **等级过滤**：`logging.level` 控制本地输出；`syslog.level` 控制转发（默认跟随应用等级）。console 事件也按这个等级过滤。
+- **事件消息**带 `[event]` 或 `[event <machine-id>]` 前缀，便于和普通应用日志区分。
+- **发送方式**：日志进入一个有界内存队列（512 条），后台协程逐条连接、发送、关闭；接收端不可达或队列满时丢弃，不会阻塞控制面。每条日志单独建立 TCP/TLS 连接，配置的 timeout 生效。
+- **不转发的内容**：任务详情里的 Agent 输出（任务页的 logs）不会进 syslog；只有控制面应用日志和事件。
+
+### 19.4 rsyslog 接收示例
+
+UDP 514 写单独文件：
+
+```
+# /etc/rsyslog.d/10-rackauto.conf
+module(load="imudp")
+input(type="imudp" port="514")
+local0.*  /var/log/rackauto.log
+```
+
+```bash
+sudo systemctl restart rsyslog
+# 在控制面「日志」页把 syslog 设为 udp / <rsyslog主机>:514 保存
+# 触发一次登录或事件后：
+sudo tail -f /var/log/rackauto.log
+```
+
+临时抓包确认：
+
+```bash
+sudo tcpdump -ni any -A udp port 514
+```
+
+### 19.5 排错
+
+- **没有日志到 syslog**：确认 `enabled` 已开、地址/端口可达；Web 页显示的「来源」是数据库还是 YAML；如果应用等级设为 `warn`，`info` 级别的事件和日志不会发送。
+- **只收到事件或只收到应用日志**：`syslog.level` 高于应用日志的执行等级时，低等级应用日志会被过滤；事件也受同一阈值限制。
+- **TLS 失败**：检查证书主机名、系统 CA 和时间；临时可在测试环境勾选 `insecure_skip_verify`。
+- **UDP 丢日志**：UDP 本身不保证送达；重要环境用 `tcp` 或 `tls`。当前没有落盘重试队列。

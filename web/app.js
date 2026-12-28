@@ -11,6 +11,7 @@ const kickers = {
   jobs: "PIPELINE / JOBS",
   boot: "NETBOOT / DHCP",
   auth: "ACCESS / SSO",
+  logs: "TELEMETRY / LOGS",
 };
 let current = "dash";
 let cache = { machines: [], images: [], jobs: [], events: [], overview: {}, catalog: [], templates: [], kmsKeys: [] };
@@ -120,7 +121,7 @@ async function removeMachine(id, label) {
 
 function render() {
   view.onclick = null;
-  const fn = { dash: renderDash, machines: renderMachines, images: renderImages, templates: renderTemplates, install: renderInstall, stress: renderStress, jobs: renderJobs, boot: renderBoot, auth: renderAuth }[current];
+  const fn = { dash: renderDash, machines: renderMachines, images: renderImages, templates: renderTemplates, install: renderInstall, stress: renderStress, jobs: renderJobs, boot: renderBoot, auth: renderAuth, logs: renderLogs }[current];
   view.classList.remove("in");
   fn();
   void view.offsetWidth;
@@ -2181,6 +2182,108 @@ async function renderAuth() {
       alert(t("auth.saved"));
       await loadAuthInfo();
       await renderAuth();
+    } catch (e) { alert(e.message); }
+  };
+}
+
+async function renderLogs() {
+  view.innerHTML = `<div class="panel"><h3>${t("logs.level")}</h3><p class="hint">${t("logs.hint")}</p></div>`;
+  let st;
+  try {
+    st = await api("/logging/settings");
+  } catch (e) {
+    view.innerHTML = `<div class="panel"><h3>${t("title.logs")}</h3><p class="hint">${escapeHtml(e.message)}</p></div>`;
+    return;
+  }
+  const s = st.syslog || {};
+  const lv = ["debug", "info", "warn", "error"];
+  const sel = (list, cur) => list.map(v => `<option value="${escapeHtml(v)}" ${v === cur ? "selected" : ""}>${escapeHtml(v)}</option>`).join("");
+  const source = { db: t("logs.srcDb"), yaml: t("logs.srcYaml"), default: t("logs.srcDefault") }[st.source] || st.source;
+  const facs = ["kern", "user", "daemon", "auth", "syslog", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7"];
+  const curFac = s.facility || "local0";
+  if (!facs.includes(curFac)) facs.push(curFac);
+  const inherit = !s.level || s.level === st.level;
+  view.innerHTML = `
+    <div class="panel">
+      <h3>${t("title.logs")}</h3>
+      <p class="hint">${t("logs.hint")}</p>
+      <p class="hint">${t("logs.source")}: <span class="mono">${escapeHtml(source)}</span></p>
+    </div>
+    <div class="panel">
+      <div class="row">
+        <div><label>${t("logs.level")}</label>
+          <select id="log-level">${sel(lv, st.level || "info")}</select>
+          <p class="hint">${t("logs.levelHint")}</p>
+        </div>
+        <div><label>${t("logs.timeout")}</label>
+          <input id="log-timeout" type="number" min="1" max="60" value="${s.timeout_sec || 5}">
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Syslog</h3>
+      <p class="hint">${t("logs.syslogNote")}</p>
+      <label><input type="checkbox" id="sys-enabled" ${s.enabled ? "checked" : ""}> ${t("logs.enable")}</label>
+      <div class="row">
+        <div><label>${t("logs.network")}</label>
+          <select id="sys-network">${sel(["udp", "tcp", "tls"], s.network || "udp").replace(/>udp</, ">UDP<").replace(/>tcp</, ">TCP<").replace(/>tls</, ">TLS<")}</select>
+        </div>
+        <div><label>${t("logs.address")}</label>
+          <input id="sys-address" value="${escapeHtml(s.address || "")}" placeholder="10.0.0.10:514">
+        </div>
+      </div>
+      <div class="row">
+        <div><label>${t("logs.format")}</label>
+          <select id="sys-format">${sel(["rfc5424", "rfc3164"], s.format || "rfc5424")}</select>
+        </div>
+        <div><label>${t("logs.facility")}</label>
+          <select id="sys-facility">${sel(facs, curFac)}</select>
+        </div>
+      </div>
+      <div class="row">
+        <div><label>${t("logs.tag")}</label>
+          <input id="sys-tag" value="${escapeHtml(s.tag || "rackauto")}">
+        </div>
+        <div><label>${t("logs.sysLevel")}</label>
+          <select id="sys-level">
+            <option value="" ${inherit ? "selected" : ""}>${t("logs.inherit")}</option>
+            ${sel(lv, s.level || "")}
+          </select>
+        </div>
+      </div>
+      <label><input type="checkbox" id="sys-insecure" ${s.insecure_skip_verify ? "checked" : ""}> ${t("logs.insecure")}</label>
+      <div class="actions" style="margin-top:14px">
+        <button class="primary" id="log-save">${t("btn.save")}</button>
+        <button class="ghost" id="log-reset">${t("logs.reset")}</button>
+      </div>
+    </div>`;
+
+  const readLogs = () => ({
+    level: authVal("log-level"),
+    syslog: {
+      enabled: authChecked("sys-enabled"),
+      network: authVal("sys-network"),
+      address: authVal("sys-address").trim(),
+      format: authVal("sys-format"),
+      facility: authVal("sys-facility"),
+      tag: authVal("sys-tag").trim(),
+      level: authVal("sys-level"),
+      insecure_skip_verify: authChecked("sys-insecure"),
+      timeout_sec: authNum("log-timeout", 5),
+    },
+  });
+  $("#log-save").onclick = async () => {
+    try {
+      await api("/logging/settings", { method: "PUT", body: JSON.stringify(readLogs()) });
+      alert(t("logs.saved"));
+      await renderLogs();
+    } catch (e) { alert(e.message); }
+  };
+  $("#log-reset").onclick = async () => {
+    if (!confirm(t("logs.resetConfirm"))) return;
+    try {
+      await api("/logging/settings", { method: "DELETE" });
+      await renderLogs();
     } catch (e) { alert(e.message); }
   };
 }

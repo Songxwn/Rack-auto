@@ -17,8 +17,9 @@ type Config struct {
 	APIToken   string `yaml:"api_token"`
 	TFTPListen string `yaml:"tftp_listen"`
 	DHCP       DHCP   `yaml:"dhcp"`
-	Bootstrap  Boot   `yaml:"bootstrap"`
-	Auth       Auth   `yaml:"auth"`
+	Bootstrap  Boot    `yaml:"bootstrap"`
+	Auth       Auth    `yaml:"auth"`
+	Logging    Logging `yaml:"logging"`
 }
 
 type DHCP struct {
@@ -112,6 +113,7 @@ func (c *Config) normalize() {
 	}
 	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
 	c.Auth.Normalize(c.PublicURL)
+	c.Logging.Normalize()
 }
 
 // expandYAMLIndentTabs turns leading tabs into two spaces.

@@ -62,3 +62,18 @@ auth:
     allowed_users: []
     insecure_skip_verify: false
     timeout_sec: 10
+
+# 日志：可设置等级，并把应用日志与控制台事件转发到外部 syslog。
+# Web「日志」页保存的配置存数据库并覆盖这里；保存即生效。
+logging:
+  level: info                  # debug | info | warn | error
+  syslog:
+    enabled: false
+    network: udp               # udp | tcp | tls
+    address: "10.0.0.10:514"   # syslog 服务器 host:port
+    format: rfc5424            # rfc5424 | rfc3164
+    facility: local0           # kern/user/daemon/local0..local7 等
+    tag: rackauto
+    level: ""                  # 空 = 跟随 logging.level
+    insecure_skip_verify: false  # 仅 tls：跳过证书校验
+    timeout_sec: 5

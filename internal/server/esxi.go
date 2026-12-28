@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/Songxwn/Rack-auto/internal/bootstrap"
 	"github.com/Songxwn/Rack-auto/internal/cryptpw"
 	"github.com/Songxwn/Rack-auto/internal/esxi"
+	"github.com/Songxwn/Rack-auto/internal/logging"
 	"github.com/Songxwn/Rack-auto/internal/model"
 	"github.com/Songxwn/Rack-auto/internal/osprofile"
 	"github.com/Songxwn/Rack-auto/internal/store"
@@ -354,6 +354,6 @@ func (s *Server) esxiDone(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.SetMachineStatus(j.MachineID, model.MachineProvisioned)
 	_ = s.Store.SetBootMode(j.MachineID, model.BootDisk)
 	s.Store.AddEvent("info", "VMware ESXi 安装完成 "+j.ID, j.MachineID)
-	log.Printf("esxi job %s completed by installer callback", j.ID)
+	logging.Infof("esxi job %s completed by installer callback", j.ID)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Songxwn/Rack-auto/internal/logging"
 	"github.com/Songxwn/Rack-auto/internal/model"
 
 	_ "modernc.org/sqlite"
@@ -630,6 +631,7 @@ func (s *Store) AddEvent(level, message, machineID string) {
 	_, _ = s.db.Exec(`INSERT INTO events(id,level,message,machine_id,created_at) VALUES(?,?,?,?,?)`,
 		NewID("ev"), level, message, machineID, fmtTime(now()))
 	_, _ = s.db.Exec(`DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY created_at DESC LIMIT 400)`)
+	logging.Event(level, message, machineID)
 }
 
 func (s *Store) ListEvents(limit int) ([]model.Event, error) {

@@ -9,7 +9,7 @@
 
 ![Rack-auto 控制台总览](docs/images/console-overview.png)
 
-控制台是深色机房 HUD：左侧 01–09 导航，总览上能看到节点、在线 Agent、镜像、进行中的任务，以及 DHCP 与上报事件。账号和 SSH 公钥可存成模板，装机时一键引用；「外部认证」页可配置 AD/LDAP 与 OIDC SSO。
+控制台是深色机房 HUD：左侧 01–10 导航，总览上能看到节点、在线 Agent、镜像、进行中的任务，以及 DHCP 与上报事件。账号和 SSH 公钥可存成模板，装机时一键引用；「外部认证」页可配置 AD/LDAP 与 OIDC SSO；「日志」页可设置日志等级并把日志/事件转发到外部 syslog。
 
 **详细逐步教程（网络怎么接、DHCP、第一次装机、排错）请看 [docs/deploy.md](docs/deploy.md)。** 下面是最短路径，方便你先把控制台跑起来。
 
@@ -163,6 +163,8 @@ sudo apt-get install -y xorriso
 | `bootstrap.ubuntu_mirror` | 空/`auto` 则从 Ubuntu 官方 CD 镜像列表取路径并选延迟最低的（不含阿里云）；也可钉死 URL |
 | `auth.ldap.enabled` | 启用 AD/LDAP 登录，需配 `url` / `bind_dn` / `base_dn` / `user_filter` |
 | `auth.oidc.enabled` | 启用 OIDC SSO，需配 `issuer` / `client_id` / `redirect_url`（详见部署文档） |
+| `logging.level` | 应用日志等级：`debug` / `info` / `warn` / `error`，默认 `info` |
+| `logging.syslog` | 外部 syslog：`enabled`、`network`（udp/tcp/tls）、`address`、`format`（rfc5424/rfc3164）、`facility`、`level`；也可在 Web「日志」页配置（存数据库并立即生效） |
 
 ## 长期运行
 
@@ -178,6 +180,7 @@ sudo apt-get install -y xorriso
 | GET | `/api/v1/session` | 当前登录状态（含 `method`） |
 | GET | `/api/v1/auth/config` | 登录页可用的外部认证方式（不返回密钥） |
 | GET/PUT/DELETE | `/api/v1/auth/settings` | Web 配置外部认证（存数据库，立即生效；密钥不回传） |
+| GET/PUT/DELETE | `/api/v1/logging/settings` | Web 配置日志等级与 syslog（存数据库，立即生效） |
 | GET | `/api/v1/auth/oidc/login` | 跳转 OIDC 身份提供商 |
 | GET | `/api/v1/auth/oidc/callback` | OIDC 回调，签发控制台会话 |
 | PUT | `/api/v1/account` | 修改控制台用户名/密码（仅本地账号） |
